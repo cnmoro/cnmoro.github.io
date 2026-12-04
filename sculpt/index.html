@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>STL Sculpt</title>
+  <link rel="icon" href="data:," />
+  <script type="module" crossorigin src="/sculpt/assets/index-BXy_awmo.js"></script>
+  <link rel="stylesheet" crossorigin href="/sculpt/assets/index-C4hZaG_Y.css">
+</head>
+<body>
+  <aside id="panel">
+    <header>
+      <h1>STL Sculpt</h1>
+      <div class="row">
+        <label class="btn primary" for="file">Open STL…</label>
+        <input id="file" type="file" accept=".stl" hidden />
+        <button id="export" class="btn">Export STL</button>
+      </div>
+      <div id="stats" class="muted"></div>
+    </header>
+
+    <section>
+      <h2>Tool</h2>
+      <div class="seg" id="modes">
+        <button data-mode="add" class="active">Add <kbd>1</kbd></button>
+        <button data-mode="remove">Remove <kbd>2</kbd></button>
+        <button data-mode="smooth">Smooth <kbd>3</kbd></button>
+        <button data-mode="lock">Lock <kbd>4</kbd></button>
+      </div>
+      <div id="lock-panel" hidden>
+        <p class="muted small">Locked faces (purple) never move: add, remove and smooth skip them,
+          including the vertices on their border.</p>
+        <div class="seg sub" id="lock-tool">
+          <button data-v="fill" class="active">Fill flat area</button>
+          <button data-v="paint">Paint</button>
+        </div>
+        <div class="seg sub" id="lock-action">
+          <button data-v="lock" class="active">Lock</button>
+          <button data-v="unlock">Unlock</button>
+        </div>
+        <div id="lock-ctls"></div>
+        <div class="row wrap">
+          <button class="btn small" id="lock-clear">Unlock all</button>
+          <button class="btn small" id="lock-invert">Invert</button>
+          <label class="check"><input type="checkbox" id="show-locks" checked /> Show locked</label>
+        </div>
+        <p class="muted small" id="lock-help">Click a face: every connected face within the angle tolerance gets locked (e.g. a flat stem roof). Ctrl+click does the opposite.</p>
+      </div>
+      <div id="brush"></div>
+    </section>
+
+    <section>
+      <h2>Symmetry planes</h2>
+      <div class="row wrap">
+        <button class="btn" id="add-vertical">+ Vertical</button>
+        <button class="btn" id="add-horizontal">+ Horizontal</button>
+      </div>
+      <div class="row wrap">
+        <button class="btn small" id="preset-2">Mirror (1 V)</button>
+        <button class="btn small" id="preset-4">4 sides (2 V)</button>
+        <button class="btn small" id="preset-8">8 sides (2 V + H)</button>
+        <button class="btn small" id="preset-clear">Clear</button>
+      </div>
+      <div id="planes"></div>
+      <label class="check"><input type="checkbox" id="show-planes" checked /> Show planes <kbd>P</kbd></label>
+      <label class="field">Up axis
+        <select id="up-axis">
+          <option value="z">Z up (most CAD / printer STLs)</option>
+          <option value="y">Y up</option>
+        </select>
+      </label>
+    </section>
+
+    <section>
+      <h2>Mesh</h2>
+      <div class="row wrap">
+        <button class="btn" id="subdivide">Subdivide ×4</button>
+        <button class="btn" id="undo">Undo</button>
+        <button class="btn" id="redo">Redo</button>
+        <button class="btn" id="frame">Frame <kbd>F</kbd></button>
+      </div>
+      <label class="check"><input type="checkbox" id="wireframe" /> Wireframe</label>
+      <label class="check"><input type="checkbox" id="flat" /> Smooth shading <span class="muted small">(prettier on organic shapes, streaky on hard CAD edges)</span></label>
+      <p class="muted small">With dynamic topology on, the brush adds triangles where it works,
+        so even large flat faces can be sculpted. Subdivide refines the whole model at once.</p>
+    </section>
+
+    <section class="help muted small">
+      <p><b>Left drag</b> on model: sculpt · <b>Left drag</b> on background / <b>right drag</b>: orbit / pan · <b>wheel</b>: zoom</p>
+      <p><b>Shift</b> held: smooth · <b>Ctrl</b> held: invert add/remove · <kbd>[</kbd> <kbd>]</kbd> radius · <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd></p>
+      <p>Number fields: type any value, or use <kbd>↑</kbd><kbd>↓</kbd> (Shift = finer, Alt = coarser).</p>
+    </section>
+  </aside>
+  <main id="view">
+    <div id="drop">Drop an .stl file</div>
+  </main>
+</body>
+</html>
