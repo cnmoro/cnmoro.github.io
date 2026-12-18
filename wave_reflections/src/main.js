@@ -5,6 +5,7 @@ import { illuminate, sunDir } from './light.js';
 import { Reflections } from './reflections.js';
 import { maps, buildWorlds } from './world.js';
 import { suit } from './suit.js';
+import { mobile, touchControls } from './touch.js';
 import { Sound } from './audio.js';
 
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ const clamp=T.MathUtils.clamp;
 const keys=new Set();
 const two=n=>String(n).padStart(2,'0');
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(55,1,.07,900);
-let renderer,field,lake,moveSun,avatar,motes;
+let touch,renderer,field,lake,moveSun,avatar,motes;
 // The suit follows the current disk's field, while each disk keeps its own
 // wave solution and reflection as the camera travels between them.
 const suitField={view:{},light:{},mode:{},local:{},tint:{}};
@@ -28,7 +29,8 @@ function notice(message,seconds=2){
   $('notice').textContent=message;noticeEnd=age+seconds;
 }
 function resize(){
-  const ratio=Math.min(window.devicePixelRatio,1.7,Math.sqrt(3000000/(innerWidth*innerHeight)));
+  const ratio=Math.min(window.devicePixelRatio,mobile?1.35:1.7,Math.sqrt((mobile?780000:3000000)/(innerWidth*innerHeight)));
+  camera.fov=mobile && innerWidth<innerHeight?71:55;
   renderer.setPixelRatio(ratio);
   renderer.setSize(innerWidth,innerHeight,false);
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
@@ -112,7 +114,7 @@ function hop(){
   field.mode.value=0;
   to.field.period=field.period;
   to.field.phaseLag=relayLag;
-  sound.hop();keys.clear();notice('In transit   ·   '+to.name,3);
+  touch.cancel();sound.hop();keys.clear();notice('In transit   ·   '+to.name,3);
 }
 function fly(dt){
   const f=flight;f.clock+=dt;
@@ -149,9 +151,10 @@ function walk(dt){
   yaw+=axis('ArrowLeft','ArrowRight')*dt*1.94;
   pitch=clamp(pitch+axis('ArrowDown','ArrowUp')*dt*1.2,-.22,1.1);
   const q=new Q().setFromAxisAngle(UP,yaw);
-  const input=new V(axis('KeyD','KeyA'),0,axis('KeyS','KeyW')).normalize().applyQuaternion(q);
+  const input=new V(axis('KeyD','KeyA')+touch.x,0,axis('KeyS','KeyW')+touch.z).clampLength(0,1).applyQuaternion(q);
+  if(input.lengthSq()>.01)running=true;
   const old=player.pos.clone(), landed=player.grounded;
-  const ok=player.step(dt,w,input,keys.has('ShiftLeft')||keys.has('ShiftRight'));
+  const ok=player.step(dt,w,input,touch.sprint||keys.has('ShiftLeft')||keys.has('ShiftRight'));
   const p=player.pos;
   travel+=Math.hypot(p.x-old.x,p.z-old.z);
   const speed=Math.hypot(player.vel.x,player.vel.z);
@@ -181,10 +184,11 @@ function walk(dt){
   camera.quaternion.copy(look).multiply(new Q().setFromAxisAngle(new V(1,0,0),-pitch));
   camera.up.copy(w.normal);
   if(panel==='lab' && $('overhead').checked){
-    const aspect=(innerWidth-Math.min(innerWidth*.39,478))/innerHeight;
+    const portrait=touch.enabled&&innerWidth<innerHeight;
+    const aspect=portrait?innerWidth/innerHeight:(innerWidth-Math.min(innerWidth*.39,478))/innerHeight;
     const height=58/Math.min(1,aspect);
-    const x=height*Math.min(.195,239/innerWidth)*camera.aspect;
-    camera.position.copy(w.localToWorld(new V(x,height,0)));
+    const x=portrait?0:height*Math.min(.195,239/innerWidth)*camera.aspect;
+    camera.position.copy(w.localToWorld(new V(x,height,portrait?height*.36:0)));
     camera.quaternion.copy(w.rotation).multiply(new Q().setFromAxisAngle(new V(1,0,0),-Math.PI/2));
   }
   updateField(dt);
@@ -234,15 +238,16 @@ function hud(){
     marker.classList.toggle('linked',linked);
     $('range').textContent=Math.ceil(d)+' m';
   }
+  touch.update(linked,!!flight);
   const act=$('action');
   act.hidden=!!flight || d>(linked?3.35:7.1);
-  const message=linked?'<kbd>E</kbd> Hop to '+worlds[(index+1)%5].name:checking?'Listening for pulse…':'<kbd>Q</kbd> Send pulse';
+  const message=touch.enabled?(linked?'Tap Hop':checking?'Listening for pulse…':'Tap Pulse'):linked?'<kbd>E</kbd> Hop to '+worlds[(index+1)%5].name:checking?'Listening for pulse…':'<kbd>Q</kbd> Send pulse';
   if(!act.hidden && act.innerHTML!==message)act.innerHTML=message;
   $('notice').style.opacity=age<noticeEnd?1:0;
 }
 function panelTo(next){
   if(busy)return;
-  panel=next;keys.clear();
+  panel=next;keys.clear();touch.cancel();
   if(panel!=='lab'){
     field.mode.value=0;
     $('phase').checked=false;
@@ -262,8 +267,14 @@ function bindUI(){
     $('ticks').append(mark);
   }
   document.addEventListener('pointerdown',()=>sound.arm());
+  touch=touchControls({canvas,canMove:()=>!flight&&!panel&&!busy,
+    look:(x,y)=>{yaw-=x;pitch=clamp(pitch+y,-.22,1.1);},
+    jump:()=>{running=true;if(player.jump())sound.tone(144,266,.31,.1);},
+    interact:()=>{running=true;linked?hop():pulse();},
+    reset:()=>{if(!flight){player.reset();yaw=player.heading=Math.atan2(-w.gate.x,12-w.gate.z);pitch=.122;}panelTo('');}
+  });
   let drag=false;
-  canvas.onpointerdown=e=>{drag=true;if(panel==='lab')return;
+  canvas.onpointerdown=e=>{if(e.pointerType==='touch')return;drag=true;if(panel==='lab')return;
     if(!panel && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch(()=>{});
   };
   window.addEventListener('pointerup',()=>drag=false);
@@ -354,8 +365,9 @@ async function runTest(path){
   }
 }
 async function start(){
-  renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-  if(!renderer.extensions.has('EXT_color_buffer_float'))throw Error('The wave solver needs WebGL 2 with floating-point render targets.');
+  renderer=new T.WebGLRenderer({canvas,antialias:!mobile,alpha:false,powerPreference:'high-performance'});
+  if(!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float'))throw Error('The wave solver needs WebGL 2 with floating-point render targets.');
+  renderer.userData={mobile};
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   lake=new Reflections(renderer,scene);resize();
@@ -376,7 +388,7 @@ async function start(){
   bindUI();arrive(0,true);walk(0);draw();hud();
   $('boot').hidden=true;
   last=performance.now();requestAnimationFrame(frame);
-  if(location.search.includes('test'))window.game={get field(){return field;},worlds,player,renderer,scene,camera,lake,
+  if(location.search.includes('test'))window.game={get field(){return field;},worlds,player,renderer,scene,camera,lake,touch,
     get state(){return {index,linked,done:completed,flight:!!flight,panel,busy,distance:distance(),age,labResult};}};
 }
 start().catch(err=>{

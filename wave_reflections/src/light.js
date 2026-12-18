@@ -54,7 +54,7 @@ export function illuminate(renderer,scene) {
     fragmentShader:skyShader,uniforms:{sun:{value:sunDir}},side:T.BackSide
   }));
   sky.add(dome);
-  const env=new T.WebGLCubeRenderTarget(1024,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+  const env=new T.WebGLCubeRenderTarget(renderer.userData.mobile?512:1024,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
   new T.CubeCamera(.1,10,env).update(renderer,sky);
   dome.geometry.dispose(); dome.material.dispose();
   scene.environment=scene.background=env.texture;
@@ -62,7 +62,7 @@ export function illuminate(renderer,scene) {
   scene.fog=new T.FogExp2(0x889cc0,.00335);
   const sun=new T.DirectionalLight(0xffebce,4.9);
   sun.castShadow=true;
-  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.mapSize.setScalar(renderer.userData.mobile?1024:2048);
   Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:1,far:160});
   sun.shadow.normalBias=.018;
   sun.shadow.bias=-.00008;

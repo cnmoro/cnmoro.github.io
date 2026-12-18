@@ -57,7 +57,7 @@ export class Reflections {
     r.shadowMap.autoUpdate=false;
     try{
       for(const s of this.surfaces){
-        const size=s.playable?1536:256;
+        const size=r.userData.mobile?(s.playable?768:128):(s.playable?1536:256);
         const tex=new T.DepthTexture(size,size,T.UnsignedIntType);
         tex.compareFunction=T.LessEqualCompare;
         tex.minFilter=tex.magFilter=T.LinearFilter;
@@ -130,7 +130,7 @@ export class Reflections {
       if(eyeDistance/d>.95)m.up.copy(landingNormal).applyQuaternion(s.world.rotation);
       m.lookAt(center);
       m.updateProjectionMatrix();
-      const res=diameter>.34?640:diameter>.16?384:192;
+      const res=(diameter>.34?640:diameter>.16?384:192)/(this.renderer.userData.mobile?2:1);
       s.target.setSize(res,res);
     }
     m.updateMatrixWorld();
@@ -187,7 +187,7 @@ export class Reflections {
     this.capturing.value=1;
     try{
       for(const [s,near] of fresh)this.capture(s,cam,near);
-      for(const s of cached.slice(0,2))this.capture(s,cam,false);
+      for(const s of cached.slice(0,r.userData.mobile?1:2))this.capture(s,cam,false);
     }finally{
       r.setRenderTarget(previous);
       this.capturing.value=0;

@@ -25,6 +25,13 @@
   <div id="marker"><div id="range"></div><div class="diamond"></div></div>
   <div id="notice" role="status"></div>
   <div id="action"></div>
+  <div id="touchPad">
+    <div id="stick" aria-label="Move and sprint"><i></i></div>
+    <div class="touchActions">
+      <button id="touchJump"><svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M12 6v13"/></svg>Jump</button>
+      <button id="touchAction"><svg viewBox="0 0 24 24"><path d="M1 12h5l3-8 5 16 3-8h6"/></svg><span>Pulse</span></button>
+    </div>
+  </div>
   <div class="bottom">
     <section id="objective">
       <div class="eyebrow"><span id="step"></span><i></i><span id="where"></span><b id="gravity"></b></div>
@@ -39,6 +46,7 @@
     <div class="eyebrow">Reflector &nbsp;/&nbsp; Expedition</div>
     <h2>Paused</h2>
     <p>Get within 7 m of a relay. Send a pulse to charge it, then hop to the next world. Link all five to return home.</p>
+    <div class="mobileHelp"><p>Use the left stick to walk. Push to its outer edge to sprint. Drag the view to look around. Tap Pulse near the relay, then Hop.</p><button id="recover">Reset position</button></div>
     <div class="bindings">
       <div>Walk · Sprint <span>WASD · Shift</span></div><div>Look <span>Click + mouse · Arrows</span></div>
       <div>Jump · Pulse · Hop <span>Space · Q · E</span></div><div>Reset position · Hide HUD <span>R · H</span></div>

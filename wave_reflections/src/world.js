@@ -271,7 +271,7 @@ function gate(w,field){
   };
 }
 export function buildWorlds(scene,textures,lake){
-  const geo=geology(textures),far=geology(textures,true);
+  const geo=geology(textures,lake.renderer.userData.mobile),far=geology(textures,true);
   for(const [i,w] of worlds.entries()){
     const field=w.field;
     landscape(scene,geo,lake,w,i+33,true);
