@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b121d">
+<title>Reflector · Half-worlds</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Reflector, a third-person expedition"></canvas>
+<div id="hud" hidden>
+  <div class="vignette"></div>
+  <header>
+    <div class="brand"><img src="icon.svg" alt="">REFLECTOR</div>
+    <nav>
+      <button id="labBtn" title="Wave lab (L)"><svg viewBox="0 0 24 24"><path d="M1 12h4l3-8 4 16 4-12 3 4h4"/></svg><span>Wave lab</span></button>
+      <button id="audio" class="round" aria-label="Toggle sound" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="speaker" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path id="muted" d="m16 9 6 6m-6 0 6-6"/></svg></button>
+      <button id="pauseBtn" class="round" aria-label="Pause and controls" title="Pause (P)"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
+    </nav>
+  </header>
+  <div id="compass"><div id="ticks"></div><div id="needle"></div></div>
+  <div id="marker"><div id="range"></div><div class="diamond"></div></div>
+  <div id="notice" role="status"></div>
+  <div id="action"></div>
+  <div class="bottom">
+    <section id="objective">
+      <div class="eyebrow"><span id="step"></span><i></i><span id="where"></span><b id="gravity"></b></div>
+      <h1 id="goal"></h1>
+      <div id="track"><i></i><i></i><i></i><i></i><i></i></div>
+    </section>
+    <div class="keys"><span><kbd>WASD</kbd> Move</span><span><svg viewBox="0 0 22 24"><rect x="4" y="2" width="14" height="20" rx="7"/><path d="M11 2v7"/></svg> Look</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>Q</kbd> Pulse</span></div>
+  </div>
+</div>
+<div id="overlay" hidden>
+  <section id="pause" class="sheet" hidden>
+    <div class="eyebrow">Reflector &nbsp;/&nbsp; Expedition</div>
+    <h2>Paused</h2>
+    <p>Get within 7 m of a relay. Send a pulse to charge it, then hop to the next world. Link all five to return home.</p>
+    <div class="bindings">
+      <div>Walk · Sprint <span>WASD · Shift</span></div><div>Look <span>Click + mouse · Arrows</span></div>
+      <div>Jump · Pulse · Hop <span>Space · Q · E</span></div><div>Reset position · Hide HUD <span>R · H</span></div>
+      <div>Wave lab · Sound <span>L · M</span></div><div>Pause · Fullscreen <span>P · F</span></div>
+    </div>
+    <div class="row"><button id="resume" class="primary">Resume</button><button id="restart">Restart expedition</button></div>
+  </section>
+  <section id="lab" class="sheet" hidden>
+    <button class="close" aria-label="Close lab" id="close">×</button>
+    <div class="eyebrow">Reflector &nbsp;/&nbsp; Optics</div>
+    <h2>Wave lab</h2>
+    <p>Normal lighting averages wave energy across the surface. Switch on signed amplitude to see interference and send a pulse to watch it reflect from rocks.</p>
+    <label class="switch"><input type="checkbox" id="phase"> Show signed amplitude in slow motion</label>
+    <label class="switch"><input type="checkbox" id="overhead"> View the surface from above</label>
+    <label class="slider">Wavelength <output id="wavelength"></output><input id="period" type="range" min="8" max="22" value="12" step="1"></label>
+    <div class="lag">Incoming relay phase <output id="phaseValue"></output></div>
+    <div class="row"><button id="fire">Emit pulse</button><button id="test" class="primary">Compare 2D rays</button></div>
+    <button id="pathTest">Compare full 3D path tracing</button>
+    <div id="results" role="status"></div>
+    <button id="previewBtn" hidden>View traced frame</button>
+    <p id="method" class="fine">The phase difference across the receiver travels with you. It shifts the interference pattern between the next relay’s two emitters. Both benchmarks use WebGL shader cores.</p>
+  </section>
+  <section id="win" class="sheet" hidden>
+    <div class="eyebrow">05 / 05 &nbsp;·&nbsp; Vesper</div><h2>Circuit complete</h2>
+    <p id="summary"></p>
+    <div class="row"><button id="again" class="primary">New expedition</button><button id="explore">Keep exploring</button></div>
+  </section>
+</div>
+<button id="reference" hidden aria-label="Return to wave lab"><img alt="Accumulated reference frame"><span>Return to wave lab &nbsp; ×</span></button>
+<section id="boot"><img src="icon.svg" alt=""><div>REFLECTOR</div><p id="status">Preparing the worlds…</p></section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
