@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Audio Tuner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cpath d='M5 17c3-9 6-9 9 0s6 9 9 0 3-5 4-3' fill='none' stroke='%23ffb454' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" class="mark-bg"/>
+          <path d="M5 17c3-9 6-9 9 0s6 9 9 0 3-5 4-3" fill="none" class="mark-line" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <h1>Audio Tuner</h1>
+          <p class="sub"><span id="srcName">No audio loaded</span><span class="sep" id="srcSep" hidden>·</span><span id="srcMeta"></span></p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="openBtn" class="btn ghost" type="button" title="Load an audio file from this device. It never leaves your browser.">Open audio…</button>
+        <input id="fileInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.flac,.aac,.opus,.webm" hidden>
+        <button id="bypassBtn" class="btn ghost" type="button" aria-pressed="false" title="Hear the original (B)" disabled>
+          <span class="dot-toggle" aria-hidden="true"></span>
+          <span id="bypassLabel">EQ on</span>
+          <kbd>B</kbd>
+        </button>
+        <button id="resetBtn" class="btn ghost" type="button" title="Restore the starting band" disabled>Reset</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="emptyState" class="panel empty-state" aria-label="Open audio">
+        <svg class="drop-art" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="16" class="drop-art-bg"/>
+          <g class="drop-art-bars" stroke-width="4" stroke-linecap="round">
+            <path d="M18 36v-8"/><path d="M25 42V22"/><path d="M32 38V26"/><path d="M39 44V20"/><path d="M46 34v-4"/>
+          </g>
+        </svg>
+        <h2>Open an audio file to start tuning</h2>
+        <p>Drag a file here or pick one from this device. Decoding, preview, EQ and the WAV render all run in this browser tab — nothing is uploaded.</p>
+        <div class="empty-actions">
+          <button id="openBtn2" class="btn primary" type="button">Open audio…</button>
+          <span class="dim">WAV · MP3 · M4A/AAC · OGG/Opus — whatever this browser can decode</span>
+        </div>
+      </section>
+
+      <section class="panel eq-panel" aria-label="Equalizer">
+        <div class="graph-head">
+          <div class="legend" aria-hidden="true">
+            <span><i class="sw sw-avg"></i>spectrum · whole clip</span>
+            <span><i class="sw sw-live"></i>now</span>
+            <span><i class="sw sw-eq"></i>EQ response</span>
+          </div>
+          <div class="graph-tip">drag dots · scroll on a dot = Q · double-click graph = add bell</div>
+        </div>
+        <div class="graph-wrap">
+          <canvas id="eqCanvas" aria-label="Equalizer response curve over the audio spectrum"></canvas>
+        </div>
+
+        <div class="bands-head">
+          <span>Bands</span>
+          <button id="addBand" class="btn small" type="button">+ Add band</button>
+        </div>
+        <div id="bandList" class="band-list"></div>
+      </section>
+
+      <section class="panel transport" aria-label="Playback">
+        <div class="transport-main">
+          <button id="playBtn" class="play" type="button" aria-label="Play (Space)">
+            <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+            <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>
+          </button>
+          <div class="seek-wrap">
+            <canvas id="waveCanvas" aria-label="Waveform, click to seek"></canvas>
+          </div>
+          <div class="time"><span id="curTime">0:00.0</span><span class="time-sep">/</span><span id="durTime">0:00.0</span></div>
+          <label class="check" title="Loop the clip while tuning">
+            <input id="loopChk" type="checkbox" checked>
+            <span>Loop</span>
+          </label>
+        </div>
+        <div class="volume-row">
+          <label class="vol-title" for="volInput">Volume</label>
+          <input id="volSlider" class="vol-slider" type="range" min="-24" max="24" step="0.1" value="0" aria-label="Output volume in dB">
+          <label class="vol-field"><input id="volInput" type="number" inputmode="decimal" min="-24" max="24" step="0.1" value="0.0" aria-label="Output volume in dB"><span>dB</span></label>
+          <button id="volNormalize" class="btn small ghost" type="button" title="Set the volume so the loudest peak lands at -1 dBFS">Normalize</button>
+          <div id="peakBox" class="peak" title="Highest sample after EQ and volume, relative to full scale. Above 0 dBFS the saved file clips.">
+            <span class="peak-dot" aria-hidden="true"></span><span class="peak-name">peak</span><span id="peakVal">—</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel export" aria-label="Export">
+        <div class="field grow">
+          <label for="outName">Save as</label>
+          <div class="name-row">
+            <input id="outName" type="text" spellcheck="false" autocomplete="off" placeholder="output name">
+            <span class="fmt-badge" title="Rendered in this browser as 24-bit PCM WAV at 48 kHz, then downloaded">WAV · 24-bit</span>
+          </div>
+        </div>
+        <button id="exportBtn" class="btn primary" type="button">Render &amp; download</button>
+        <div id="exportStatus" class="export-status" role="status" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer>
+      Everything runs in your browser: preview, EQ, WAV render and download. Audio never leaves this tab.
+    </footer>
+  </div>
+
+  <div class="drop-overlay" aria-hidden="true">Drop audio to tune</div>
+  <div id="fatal" class="fatal" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
