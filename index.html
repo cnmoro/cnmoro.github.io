@@ -1,915 +1,518 @@
-<!DOCTYPE html>
-<html>
-
+<!doctype html>
+<html lang="en">
 <head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Real-Time Pixel Camera</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080a0d">
+  <meta name="description" content="Small apps and experiments that run in your browser: audio, 3D, cameras and tools. No installs, no accounts.">
+  <title>Apps · cnmoro</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cpath d='M5 17c3-9 6-9 9 0s6 9 9 0 3-5 4-3' fill='none' stroke='%23ffb454' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
-    * {
-      -webkit-tap-highlight-color: transparent;
-      touch-action: pan-y;
-      box-sizing: border-box;
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --bg: #080a0d;
+      --ink: #e9edf3;
+      --muted: #8c97a8;
+      --faint: #5d6879;
+      --line: rgba(255, 255, 255, 0.075);
+      --line-2: rgba(255, 255, 255, 0.14);
+      --accent: #ffb454;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
     }
+
+    html { color-scheme: dark; }
 
     body {
       margin: 0;
-      overflow: hidden;
-      background: #000;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
-    #outputCanvas {
-      flex: 1;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    /* Portrait mode controls (default) */
-    #captureButton,
-    #toggleSettings,
-    #fullscreenButton {
-      position: fixed;
-      bottom: 30px;
-      z-index: 200;
-      cursor: pointer;
-      transition: all 0.2s;
-      border-radius: 50%;
-      box-shadow: 0 0 15px rgba(0, 0, 0, 0.4);
-    }
-
-    #captureButton {
-      left: 50%;
-      transform: translateX(-50%);
-      width: 70px;
-      height: 70px;
-      background: rgba(255, 255, 255, 0.9);
-      border: 4px solid rgba(255, 255, 255, 0.3);
-    }
-
-    #captureButton:active {
-      transform: translateX(-50%) scale(0.9);
-      background: rgba(200, 200, 200, 0.9);
-    }
-
-    #captureButton::before {
-      content: '';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 50px;
-      height: 50px;
-      border-radius: 50%;
-      background: red;
-    }
-
-    #toggleSettings {
-      right: 20px;
-      width: 50px;
-      height: 50px;
-      background: rgba(255, 255, 255, 0.8);
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      color: #333;
-    }
-
-    #toggleSettings:active {
-      transform: scale(0.9);
-      background: rgba(200, 200, 200, 0.8);
-    }
-
-    #fullscreenButton {
-      left: 20px;
-      width: 50px;
-      height: 50px;
-      background: rgba(255, 255, 255, 0.8);
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 20px;
-      color: #333;
-    }
-
-    #fullscreenButton:active {
-      transform: scale(0.9);
-      background: rgba(200, 200, 200, 0.8);
-    }
-
-    /* Landscape mode adjustments */
-    @media (orientation: landscape) {
-      /* Move controls to right side */
-      #captureButton,
-      #toggleSettings,
-      #fullscreenButton {
-        bottom: auto;
-        left: auto;
-        right: 20px;
-        transform: translateY(-50%);
-      }
-      
-      #captureButton {
-        top: 50%;
-        width: 60px;
-        height: 60px;
-      }
-      
-      #captureButton::before {
-        width: 42px;
-        height: 42px;
-      }
-      
-      #toggleSettings {
-        top: calc(50% - 80px);
-        width: 44px;
-        height: 44px;
-        font-size: 20px;
-      }
-      
-      #fullscreenButton {
-        top: calc(50% + 80px);
-        width: 44px;
-        height: 44px;
-        font-size: 18px;
-      }
-    }
-
-    /* Settings controls */
-    #settingsContainer {
-      position: fixed;
-      z-index: 250; /* Higher than action buttons */
-      background: rgba(10, 10, 15, 0.85);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      /* Ensure it's completely hidden when not visible */
-      visibility: hidden;
-      opacity: 0;
-    }
-
-    /* Portrait settings panel */
-    #settingsContainer.portrait {
-      bottom: 0;
-      left: 0;
-      width: 100%;
-      max-height: 60vh;
-      border-top-left-radius: 24px;
-      border-top-right-radius: 24px;
-      transform: translateY(100%);
-      transition: transform 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), 
-                  visibility 0.4s, opacity 0.4s;
-    }
-
-    #settingsContainer.portrait.visible {
-      transform: translateY(0);
-      visibility: visible;
-      opacity: 1;
-    }
-
-    /* Landscape settings panel */
-    #settingsContainer.landscape {
-      top: 50%;
-      right: -280px; /* Start completely off-screen to the right */
-      width: 280px;
-      max-height: 80vh;
-      border-radius: 16px;
-      transform: translateY(-50%);
-      transition: right 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), 
-                  visibility 0.4s, opacity 0.4s;
-    }
-
-    #settingsContainer.landscape.visible {
-      right: 20px; /* Slide in to 20px from right edge */
-      visibility: visible;
-      opacity: 1;
-    }
-
-    .settings-header {
-      padding: 16px 20px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .settings-title {
-      color: white;
-      font-size: 18px;
-      font-weight: 600;
-    }
-
-    #closeSettings {
-      background: none;
-      border: none;
-      color: white;
-      font-size: 24px;
-      cursor: pointer;
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.2s;
-    }
-
-    #closeSettings:hover {
-      background: rgba(255, 255, 255, 0.1);
-    }
-
-    .settings-content {
-      padding: 20px;
-      overflow-y: auto;
-      flex: 1;
-    }
-
-    .setting-control {
-      background: rgba(30, 30, 40, 0.6);
-      padding: 16px;
-      border-radius: 12px;
-      margin-bottom: 16px;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-
-    .setting-label {
-      color: white;
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-    }
-
-    .setting-label::before {
+    /* soft colour wash + faint fading grid behind everything */
+    body::before,
+    body::after {
       content: "";
-      display: inline-block;
-      width: 4px;
-      height: 16px;
-      background: #4a90e2;
-      border-radius: 2px;
-      margin-right: 10px;
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    body::before {
+      background:
+        radial-gradient(820px 400px at 10% -10%, rgba(255, 180, 84, 0.12), transparent 62%),
+        radial-gradient(760px 420px at 96% -4%, rgba(92, 200, 255, 0.085), transparent 60%),
+        radial-gradient(900px 520px at 50% 112%, rgba(244, 114, 182, 0.055), transparent 62%);
+    }
+    body::after {
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 72px 72px;
+      -webkit-mask-image: radial-gradient(ellipse 100% 62% at 50% 0%, #000 15%, transparent 80%);
+      mask-image: radial-gradient(ellipse 100% 62% at 50% 0%, #000 15%, transparent 80%);
     }
 
-    .slider-container {
+    .wrap {
       position: relative;
-      height: 40px;
-      background: rgba(255, 255, 255, 0.15);
-      border-radius: 20px;
-      cursor: grab;
-      user-select: none;
+      z-index: 1;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 26px 24px 40px;
     }
 
-    .slider-container:active {
-      cursor: grabbing;
-    }
+    /* ---------- header ---------- */
 
-    .slider-fill {
-      position: absolute;
-      left: 0;
-      top: 0;
-      height: 100%;
-      background: #4a90e2;
-      border-radius: 20px;
-      pointer-events: none;
-    }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
-    .slider-thumb {
-      position: absolute;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      width: 28px;
-      height: 28px;
-      background: white;
-      border-radius: 50%;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-      pointer-events: none;
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--ink);
+      text-decoration: none;
+      border-radius: 10px;
+      padding: 3px;
+      margin: -3px;
     }
+    .brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .brand svg { width: 34px; height: 34px; flex: none; }
+    .brand .m-bg { fill: #131820; stroke: var(--line-2); }
+    .brand .m-line { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; }
+    .brand-name { font-family: var(--mono); font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand-name span { color: var(--faint); font-weight: 500; }
 
-    .slider-value {
-      position: absolute;
-      right: 12px;
-      top: 50%;
-      transform: translateY(-50%);
-      color: white;
-      font-size: 14px;
-      font-weight: 600;
-      pointer-events: none;
+    .gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 550;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
+    .gh:hover { color: var(--ink); border-color: var(--line-2); background: rgba(255, 255, 255, 0.055); }
+    .gh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .gh svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
 
-    .palette-selector {
+    /* ---------- hero ---------- */
+
+    .hero {
       display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 26px 32px;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 10px;
+      padding: 62px 0 30px;
     }
 
-    .palette-option {
-      width: 40px;
-      height: 40px;
-      border-radius: 8px;
-      cursor: pointer;
-      border: 2px solid transparent;
-      transition: all 0.2s;
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 16px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+    .eyebrow::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px rgba(255, 180, 84, 0.8);
+    }
+
+    h1 {
+      margin: 0;
       display: flex;
-      overflow: hidden;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: clamp(46px, 7vw, 72px);
+      line-height: 0.92;
+      letter-spacing: -0.045em;
+      font-weight: 700;
     }
-
-    .palette-option:hover {
-      transform: scale(1.1);
+    h1 .count {
+      margin-top: 10px;
+      min-width: 36px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-2);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: 0;
+      text-align: center;
     }
+    .lede { margin: 16px 0 0; max-width: 500px; color: var(--muted); font-size: 15.5px; line-height: 1.55; }
 
-    .palette-option.active {
-      border-color: white;
-      box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
-    }
-
-    .palette-color {
-      flex: 1;
-    }
-
-    .checkbox-control {
+    .filter {
       display: flex;
       align-items: center;
-      gap: 12px;
-      color: white;
+      gap: 9px;
+      width: min(300px, 100%);
+      height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(13, 16, 21, 0.72);
+      backdrop-filter: blur(8px);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .filter:focus-within { border-color: rgba(255, 180, 84, 0.55); box-shadow: 0 0 0 3px rgba(255, 180, 84, 0.12); }
+    .filter svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; }
+    .filter input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
       font-size: 14px;
-      cursor: pointer;
-      padding: 8px 0;
+    }
+    .filter input::placeholder { color: var(--faint); }
+    .filter kbd {
+      flex: none;
+      padding: 4px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--line-2);
+      color: var(--faint);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1;
     }
 
-    .checkbox-control input[type="checkbox"] {
+    /* ---------- cards ---------- */
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 218px;
+      padding: 20px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.006)), #0f1319;
+      color: inherit;
+      text-decoration: none;
+      transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.2s, box-shadow 0.2s;
+      animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+      animation-delay: var(--d, 0ms);
+    }
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      opacity: 0;
+      transition: opacity 0.22s;
+      background: radial-gradient(440px 200px at 0% 0%, color-mix(in srgb, var(--a) 22%, transparent), transparent 72%);
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: color-mix(in srgb, var(--a) 45%, transparent);
+      box-shadow: 0 22px 44px -22px rgba(0, 0, 0, 0.85), 0 0 0 1px color-mix(in srgb, var(--a) 16%, transparent);
+    }
+    .card:hover::before { opacity: 1; }
+    .card:active { transform: translateY(-1px); }
+    .card:focus-visible { outline: 2px solid var(--a); outline-offset: 3px; }
+    .card[hidden] { display: none; }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+
+    .icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      color: var(--a);
+      background: color-mix(in srgb, var(--a) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--a) 30%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.22s;
+    }
+    .icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .card:hover .icon { transform: scale(1.06) rotate(-4deg); background: color-mix(in srgb, var(--a) 19%, transparent); }
+
+    .go {
       width: 20px;
       height: 20px;
-      cursor: pointer;
-      accent-color: #4a90e2;
+      flex: none;
+      color: var(--faint);
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: color 0.2s, transform 0.2s;
+    }
+    .card:hover .go { color: var(--a); transform: translate(2px, -2px); }
+
+    .card h2 { margin: 0 0 7px; font-size: 17px; font-weight: 650; letter-spacing: -0.012em; line-height: 1.25; }
+    .card p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.56; }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 16px; }
+    .tags span {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.035);
+      color: #98a3b4;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      line-height: 1.35;
+    }
+    .tags span:first-child {
+      color: var(--a);
+      border-color: color-mix(in srgb, var(--a) 32%, transparent);
+      background: color-mix(in srgb, var(--a) 9%, transparent);
     }
 
-    select {
-      width: 100%;
-      padding: 12px;
-      background: rgba(255, 255, 255, 0.15);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: white;
-      border-radius: 8px;
-      font-size: 14px;
-      cursor: pointer;
-      appearance: none;
-      background-image: url("image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3e%3cpath d='M7 10l5 5 5-5z'/%3e%3c/svg%3e");
-      background-repeat: no-repeat;
-      background-position: right 12px center;
-      background-size: 16px;
-      padding-right: 40px;
+    .no-matches {
+      margin: 0;
+      padding: 54px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14.5px;
+      border: 1px dashed var(--line-2);
+      border-radius: 18px;
     }
+    .no-matches[hidden] { display: none; }
 
-    select option {
-      background: #222;
-      color: white;
+    .foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      margin-top: 34px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: var(--faint);
+      font-size: 12.5px;
     }
+    .foot .mono { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.02em; }
 
-    .app-title {
-      position: fixed;
-      top: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: 18px;
-      font-weight: bold;
-      color: white;
-      text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
-      z-index: 100;
-      pointer-events: none;
-      opacity: 0.7;
-      user-select: none;
-      background: rgba(0, 0, 0, 0.3);
-      padding: 4px 12px;
-      border-radius: 20px;
+    @media (max-width: 640px) {
+      .wrap { padding: 18px 14px 30px; }
+      .hero { padding: 40px 0 22px; gap: 20px; }
+      .filter { width: 100%; }
+      .filter kbd { display: none; }
+      h1 { font-size: 52px; }
+      .card { min-height: 0; padding: 18px; }
     }
-
-    /* Scrollbar styling */
-    .settings-content::-webkit-scrollbar {
-      width: 6px;
+    @media (max-width: 420px) {
+      .gh span { display: none; }
+      .gh { padding: 8px 10px; }
     }
-
-    .settings-content::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .settings-content::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.3);
-      border-radius: 3px;
-    }
-
-    /* Responsive adjustments for larger screens */
-    @media (min-width: 769px) and (orientation: portrait) {
-      #captureButton {
-        bottom: 40px;
-        width: 80px;
-        height: 80px;
-      }
-      
-      #captureButton::before {
-        width: 60px;
-        height: 60px;
-      }
-      
-      #toggleSettings, #fullscreenButton {
-        bottom: 40px;
-        width: 60px;
-        height: 60px;
-        font-size: 28px;
-      }
-    }
-
-    @media (max-height: 600px) and (orientation: portrait) {
-      #settingsContainer.portrait {
-        max-height: 50vh;
-      }
-      
-      .setting-control {
-        padding: 12px;
-        margin-bottom: 12px;
-      }
-      
-      .slider-container {
-        height: 36px;
-      }
-      
-      .slider-thumb {
-        width: 24px;
-        height: 24px;
-      }
-      
-      .palette-option {
-        width: 36px;
-        height: 36px;
-      }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
 </head>
-
 <body>
-  <canvas id="outputCanvas"></canvas>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="./" aria-label="Apps home">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect class="m-bg" width="32" height="32" rx="9"/>
+          <path class="m-line" d="M5 17c3-9 6-9 9 0s6 9 9 0 3-5 4-3"/>
+        </svg>
+        <span class="brand-name">cnmoro<span>.github.io</span></span>
+      </a>
+      <a class="gh" href="https://github.com/cnmoro/cnmoro.github.io" target="_blank" rel="noopener" aria-label="Source on GitHub">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span>Source</span>
+      </a>
+    </header>
 
-  <div class="app-title">cnmoro's pixel camera</div>
-  
-  <button id="fullscreenButton">⛶</button>
-  <button id="captureButton"></button>
-  <button id="toggleSettings">⚙</button>
-  
-  <div id="settingsContainer" class="portrait">
-    <div class="settings-header">
-      <div class="settings-title">Camera Settings</div>
-      <button id="closeSettings">✕</button>
-    </div>
-    <div class="settings-content">
-      <div class="setting-control">
-        <div class="setting-label">Camera</div>
-        <select id="cameraSelect"></select>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Things I build for the web</p>
+        <h1>Apps <span class="count" id="count" aria-hidden="true">9</span></h1>
+        <p class="lede">Experiments in sound, 3D, cameras and small tools. Everything runs in your browser — no installs, no accounts.</p>
       </div>
+      <label class="filter" for="filter">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="filter" type="text" placeholder="Filter apps…" autocomplete="off" spellcheck="false" aria-label="Filter apps">
+        <kbd>/</kbd>
+      </label>
+    </section>
 
-      <div class="setting-control">
-        <div class="setting-label">Palette</div>
-        <div class="palette-selector" id="paletteSelector"></div>
-      </div>
+    <main>
+      <div class="grid" id="grid">
 
-      <div class="setting-control">
-        <div class="setting-label">Pixel Scale</div>
-        <div class="slider-container" data-slider="pixelSize" data-min="2" data-max="32" data-value="4">
-          <div class="slider-fill"></div>
-          <div class="slider-thumb"></div>
-          <div class="slider-value">4</div>
-        </div>
-      </div>
+        <a class="card" href="tuner/" style="--a:#ffb454;--d:0ms" data-tags="audio web audio eq equalizer volume wav">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12h3l2.2-6.5 3.1 13 2.7-9.5 2 3h6"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Audio Tuner</h2>
+          <p>Shape a problem frequency with a parametric EQ, lift the overall volume and render a 24-bit WAV. Live preview, nothing uploaded.</p>
+          <div class="tags"><span>Audio</span><span>Tool</span></div>
+        </a>
 
-      <div class="setting-control">
-        <div class="setting-label">Brightness</div>
-        <div class="slider-container" data-slider="brightness" data-min="0" data-max="2" data-step="0.1" data-value="1">
-          <div class="slider-fill"></div>
-          <div class="slider-thumb"></div>
-          <div class="slider-value">1.0</div>
-        </div>
-      </div>
+        <a class="card" href="wave_reflections/" style="--a:#3fd0c9;--d:45ms" data-tags="game webgl 3d three.js reflector half-worlds">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-25 12 12)"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Reflector · Half-worlds</h2>
+          <p>A third-person expedition across half-planets. Walk, sprint, jump and pulse the reflector to link five relays and get home.</p>
+          <div class="tags"><span>Game</span><span>WebGL</span></div>
+        </a>
 
-      <div class="setting-control">
-        <div class="setting-label">Contrast</div>
-        <div class="slider-container" data-slider="contrast" data-min="0" data-max="2" data-step="0.1" data-value="1">
-          <div class="slider-fill"></div>
-          <div class="slider-thumb"></div>
-          <div class="slider-value">1.0</div>
-        </div>
-      </div>
+        <a class="card" href="katana.html" style="--a:#ff6b7a;--d:90ms" data-tags="game webgl 3d action katana">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Katana Hero</h2>
+          <p>One cut, one life, absolute speed. Dash, deflect bullets and cut down enemies in a fast 3D arena.</p>
+          <div class="tags"><span>Game</span><span>WebGL</span></div>
+        </a>
 
-      <div class="setting-control">
-        <label class="checkbox-control">
-          <input type="checkbox" id="softFocusToggle">
-          <span>Soft Focus</span>
-        </label>
+        <a class="card" href="sculpt/" style="--a:#b392f0;--d:135ms" data-tags="3d tool stl mesh sculpt webgl">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 3.5 7.2v9.6L12 21.5l8.5-4.7V7.2z"/><path d="M3.5 7.2 12 12l8.5-4.8"/><path d="M12 12v9.5"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>STL Sculpt</h2>
+          <p>Sculpt STL meshes right in the browser: add, remove, smooth and lock faces, mirror across symmetry planes and export STL.</p>
+          <div class="tags"><span>3D</span><span>Tool</span></div>
+        </a>
+
+        <a class="card" href="reader.html" style="--a:#6ee7a8;--d:180ms" data-tags="3d documents pdf book webgl flip">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 4 4.5v13c3 0 6 .5 8 2 2-1.5 5-2 8-2v-13c-3 0-6 .5-8 2z"/><path d="M12 6.5v13"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>PdfFlip</h2>
+          <p>Turn a PDF into a 3D book. Grab a page edge to flip it, and tune the light, grain and zoom like a real camera.</p>
+          <div class="tags"><span>3D</span><span>Documents</span></div>
+        </a>
+
+        <a class="card" href="retinex.html" style="--a:#6fb6ff;--d:225ms" data-tags="camera graphics retinex webcam tone mapping">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.6v2.5M12 18.9v2.5M2.6 12h2.5M18.9 12h2.5M5.35 5.35l1.8 1.8M16.85 16.85l1.8 1.8M18.65 5.35l-1.8 1.8M7.15 16.85l-1.8 1.8"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Live Retinex Camera</h2>
+          <p>A webcam view with single- and multi-scale Retinex tone mapping running live, side by side, in real time.</p>
+          <div class="tags"><span>Camera</span><span>Graphics</span></div>
+        </a>
+
+        <a class="card" href="horizon_lock.html" style="--a:#ffd166;--d:270ms" data-tags="camera experiment gyroscope stabilisation viewfinder horizon">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8.5v-3A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><path d="M3 12h18"/><circle cx="12" cy="12" r="2.3"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Horizon Lock</h2>
+          <p>A gyroscope-stabilised viewfinder. Tilt your phone and watch it fight to keep the horizon level.</p>
+          <div class="tags"><span>Camera</span><span>Experiment</span></div>
+        </a>
+
+        <a class="card" href="camera/" style="--a:#ff8f6b;--d:315ms" data-tags="camera art pixel webcam pixel-art palettes">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="9" y="9" width="6" height="6" rx="1.4" fill="currentColor" stroke="none"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.4"/><rect x="14.5" y="14.5" width="6" height="6" rx="1.4"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>Pixel Camera</h2>
+          <p>Turn your webcam into a pixel-art camera with chunky pixel scale, hand-picked palettes, contrast and soft focus.</p>
+          <div class="tags"><span>Camera</span><span>Art</span></div>
+        </a>
+
+        <a class="card" href="chat.html" style="--a:#f472b6;--d:360ms" data-tags="ai chat llm openai api tool sqlite">
+          <div class="card-head">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 4.5H4A1.5 1.5 0 0 0 2.5 6v9A1.5 1.5 0 0 0 4 16.5h3v4l5-4h8a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 20 4.5z"/><circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </div>
+          <h2>llm.chat</h2>
+          <p>A clean chat client for any OpenAI-compatible endpoint, local or hosted. History and keys stay in your browser.</p>
+          <div class="tags"><span>AI</span><span>Tool</span></div>
+        </a>
+
       </div>
-    </div>
+      <p class="no-matches" id="noMatches" hidden></p>
+    </main>
+
+    <footer class="foot">
+      <span>Everything runs in your browser — no installs, no accounts.</span>
+      <span class="mono">cnmoro.github.io</span>
+    </footer>
   </div>
 
   <script>
-    const palettes = {
-      'none': null,
-      'digital-paper': [[245, 245, 245], [145, 163, 170], [76, 86, 113], [5, 5, 5]],
-      'eulbink': [[255, 255, 255], [12, 230, 242], [0, 152, 219], [30, 87, 156], [32, 53, 98], [37, 36, 70], [32, 21, 51]],
-      'human16': [[204, 121, 167], [213, 94, 0], [230, 159, 0], [240, 228, 66], [0, 158, 115], [86, 180, 233], [0, 114, 178], [101, 77, 115], [0, 0, 0], [174, 179, 184], [255, 255, 255], [43, 35, 28], [76, 52, 42], [143, 109, 69], [175, 146, 113], [228, 208, 181]],
-      'ice-cream-gb': [[124, 63, 88], [235, 107, 111], [249, 168, 117], [255, 246, 211]],
-      'lava-gb': [[5, 31, 57], [74, 36, 128], [197, 58, 157], [255, 142, 128]],
-      'midnight-ablaze': [[255, 130, 116], [213, 60, 106], [124, 24, 60], [70, 14, 43], [49, 5, 30], [31, 5, 16], [19, 2, 8]],
-      'oil-6': [[251, 245, 239], [242, 211, 171], [198, 159, 165], [139, 109, 156], [73, 77, 126], [39, 39, 68]],
-      'rust-gold-8': [[246, 205, 38], [172, 107, 38], [86, 50, 38], [51, 28, 23], [187, 127, 87], [114, 89, 86], [57, 57, 57], [32, 32, 32]],
-      'simple-feudal-japanese': [[250, 251, 255], [242, 219, 188], [219, 199, 169], [92, 85, 75], [35, 35, 31], [23, 23, 22], [5, 5, 5], [229, 177, 198], [216, 142, 180], [193, 132, 151], [170, 109, 125], [186, 67, 71], [117, 44, 34], [90, 35, 34], [247, 226, 136], [223, 192, 128], [225, 195, 78], [224, 192, 8], [162, 169, 115], [113, 112, 100], [47, 117, 88], [33, 115, 63], [34, 65, 50], [148, 169, 232], [101, 111, 168], [81, 97, 165], [68, 82, 153], [35, 69, 121], [17, 41, 91], [28, 34, 66]],
-      'slso8': [[13, 43, 69], [32, 60, 86], [84, 78, 104], [141, 105, 122], [208, 129, 89], [255, 170, 94], [255, 212, 163], [255, 236, 214]],
-      'twilight-5': [[251, 187, 173], [238, 134, 149], [74, 122, 150], [51, 63, 88]]
-    };
+    (() => {
+      const input = document.getElementById('filter');
+      const cards = Array.from(document.querySelectorAll('.card'));
+      const count = document.getElementById('count');
+      const none = document.getElementById('noMatches');
+      const hay = cards.map((c) => `${c.textContent} ${c.dataset.tags || ''}`.toLowerCase());
+      const total = cards.length;
 
-    let currentStream;
-    const outputCanvas = document.getElementById('outputCanvas');
-    const ctx = outputCanvas.getContext('2d');
-    let targetWidth = 256;
-    let pixelScale = 4;
-    let selectedPalette = null;
-    let brightnessFactor = 1.0;
-    let contrastFactor = 1.0;
-    let softFocusEnabled = false;
-    let isLandscape = false;
-
-    const fullSizeCanvas = document.createElement('canvas');
-    const fullSizeCtx = fullSizeCanvas.getContext('2d');
-
-    // Check orientation and update layout
-    function updateOrientation() {
-      const isNowLandscape = window.matchMedia("(orientation: landscape)").matches;
-      
-      if (isNowLandscape !== isLandscape) {
-        isLandscape = isNowLandscape;
-        const settingsContainer = document.getElementById('settingsContainer');
-        
-        // Remove both classes first
-        settingsContainer.classList.remove('portrait', 'landscape');
-        
-        // Add the appropriate class
-        if (isLandscape) {
-          settingsContainer.classList.add('landscape');
-        } else {
-          settingsContainer.classList.add('portrait');
-        }
-        
-        // Hide settings when orientation changes
-        settingsContainer.classList.remove('visible');
+      function apply() {
+        const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        cards.forEach((card, i) => {
+          const ok = terms.every((t) => hay[i].includes(t));
+          card.hidden = !ok;
+          if (ok) shown++;
+        });
+        count.textContent = terms.length ? `${shown}/${total}` : String(total);
+        none.hidden = shown !== 0;
+        none.textContent = shown === 0 ? `No apps match “${input.value.trim()}”.` : '';
       }
-    }
 
-    // Drag slider functionality
-    function initSliders() {
-      const sliders = document.querySelectorAll('.slider-container');
-      
-      sliders.forEach(slider => {
-        const min = parseFloat(slider.dataset.min);
-        const max = parseFloat(slider.dataset.max);
-        const step = parseFloat(slider.dataset.step || 1);
-        let value = parseFloat(slider.dataset.value);
-        
-        const fill = slider.querySelector('.slider-fill');
-        const thumb = slider.querySelector('.slider-thumb');
-        const valueDisplay = slider.querySelector('.slider-value');
-        
-        function updateSlider(val) {
-          value = Math.max(min, Math.min(max, val));
-          const percent = ((value - min) / (max - min)) * 100;
-          fill.style.width = percent + '%';
-          thumb.style.left = percent + '%';
-          
-          // Format display value
-          if (step < 1) {
-            valueDisplay.textContent = value.toFixed(1);
-          } else {
-            valueDisplay.textContent = Math.round(value);
-          }
-          
-          // Update actual values
-          const sliderName = slider.dataset.slider;
-          if (sliderName === 'pixelSize') {
-            pixelScale = Math.round(value);
-            targetWidth = Math.max(16, Math.floor(window.innerWidth / pixelScale));
-          } else if (sliderName === 'brightness') {
-            brightnessFactor = value;
-          } else if (sliderName === 'contrast') {
-            contrastFactor = value;
-          }
+      input.addEventListener('input', apply);
+      window.addEventListener('keydown', (e) => {
+        const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '');
+        if (e.key === '/' && !typing) {
+          e.preventDefault();
+          input.focus();
+          input.select();
+        } else if (e.key === 'Escape' && document.activeElement === input) {
+          input.value = '';
+          apply();
+          input.blur();
         }
-        
-        function handleMove(clientX) {
-          const rect = slider.getBoundingClientRect();
-          const percent = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-          let newValue = min + percent * (max - min);
-          
-          // Snap to step
-          newValue = Math.round(newValue / step) * step;
-          updateSlider(newValue);
-        }
-        
-        let isDragging = false;
-        
-        // Mouse events
-        slider.addEventListener('mousedown', (e) => {
-          isDragging = true;
-          handleMove(e.clientX);
-        });
-        
-        document.addEventListener('mousemove', (e) => {
-          if (isDragging) {
-            handleMove(e.clientX);
-          }
-        });
-        
-        document.addEventListener('mouseup', () => {
-          isDragging = false;
-        });
-        
-        // Touch events
-        slider.addEventListener('touchstart', (e) => {
-          isDragging = true;
-          handleMove(e.touches[0].clientX);
-        });
-        
-        document.addEventListener('touchmove', (e) => {
-          if (isDragging) {
-            handleMove(e.touches[0].clientX);
-            e.preventDefault();
-          }
-        }, { passive: false });
-        
-        document.addEventListener('touchend', () => {
-          isDragging = false;
-        });
-        
-        // Initialize
-        updateSlider(value);
       });
-    }
-
-    // Palette selector
-    function initPaletteSelector() {
-      const container = document.getElementById('paletteSelector');
-      
-      Object.keys(palettes).forEach(name => {
-        const option = document.createElement('div');
-        option.className = 'palette-option';
-        if (name === 'none') option.classList.add('active');
-        option.dataset.palette = name;
-        
-        const palette = palettes[name];
-        if (palette) {
-          const colorsToShow = palette.slice(0, 4);
-          colorsToShow.forEach(color => {
-            const colorDiv = document.createElement('div');
-            colorDiv.className = 'palette-color';
-            colorDiv.style.background = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-            option.appendChild(colorDiv);
-          });
-        } else {
-          // "None" palette - show gradient
-          option.style.background = 'linear-gradient(45deg, #f00, #0f0, #00f)';
-          option.style.opacity = '0.5';
-        }
-        
-        option.addEventListener('click', () => {
-          document.querySelectorAll('.palette-option').forEach(el => el.classList.remove('active'));
-          option.classList.add('active');
-          selectedPalette = palettes[name];
-        });
-        
-        container.appendChild(option);
-      });
-    }
-
-    function resizeCanvas() {
-      outputCanvas.width = window.innerWidth;
-      outputCanvas.height = window.innerHeight;
-    }
-
-    window.addEventListener('resize', () => {
-      resizeCanvas();
-      updateOrientation();
-    });
-    resizeCanvas();
-    updateOrientation();
-
-    async function initializeCamera(deviceId) {
-      if (currentStream) currentStream.getTracks().forEach(track => track.stop());
-
-      const constraints = {
-        video: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          facingMode: deviceId ? undefined : 'environment'
-        }
-      };
-
-      try {
-        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
-        const video = document.createElement('video');
-        video.srcObject = currentStream;
-        video.setAttribute('playsinline', '');
-        await video.play();
-        processVideo(video);
-      } catch (error) {
-        console.error('Error accessing camera:', error);
-      }
-    }
-
-    function processVideo(video) {
-      const processFrame = () => {
-        if (video.videoWidth === 0) {
-          requestAnimationFrame(processFrame);
-          return;
-        }
-
-        const videoAspect = video.videoWidth / video.videoHeight;
-        const canvasAspect = outputCanvas.width / outputCanvas.height;
-        
-        let drawWidth, drawHeight, offsetX = 0, offsetY = 0;
-        
-        if (videoAspect > canvasAspect) {
-          drawHeight = outputCanvas.height;
-          drawWidth = drawHeight * videoAspect;
-          offsetX = -(drawWidth - outputCanvas.width) / 2;
-        } else {
-          drawWidth = outputCanvas.width;
-          drawHeight = drawWidth / videoAspect;
-          offsetY = -(drawHeight - outputCanvas.height) / 2;
-        }
-
-        const tempCanvas = document.createElement('canvas');
-        const tempCtx = tempCanvas.getContext('2d');
-        tempCanvas.width = targetWidth;
-        tempCanvas.height = Math.round(targetWidth / videoAspect);
-
-        if (softFocusEnabled) {
-          fullSizeCanvas.width = video.videoWidth;
-          fullSizeCanvas.height = video.videoHeight;
-          fullSizeCtx.filter = 'blur(1.5px)';
-          fullSizeCtx.drawImage(video, 0, 0);
-          tempCtx.drawImage(fullSizeCanvas, 0, 0, tempCanvas.width, tempCanvas.height);
-        } else {
-          tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
-        }
-
-        const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
-        const data = imageData.data;
-
-        for (let i = 0; i < data.length; i += 4) {
-          let r = data[i] * brightnessFactor;
-          let g = data[i + 1] * brightnessFactor;
-          let b = data[i + 2] * brightnessFactor;
-
-          r = (r - 128) * contrastFactor + 128;
-          g = (g - 128) * contrastFactor + 128;
-          b = (b - 128) * contrastFactor + 128;
-
-          data[i] = Math.min(255, Math.max(0, r));
-          data[i + 1] = Math.min(255, Math.max(0, g));
-          data[i + 2] = Math.min(255, Math.max(0, b));
-        }
-
-        quantizeColors(data, selectedPalette);
-        tempCtx.putImageData(imageData, 0, 0);
-
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
-        
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(tempCanvas, offsetX, offsetY, drawWidth, drawHeight);
-
-        requestAnimationFrame(processFrame);
-      };
-      processFrame();
-    }
-
-    function quantizeColors(data, palette) {
-      for (let i = 0; i < data.length; i += 4) {
-        let r = data[i];
-        let g = data[i + 1];
-        let b = data[i + 2];
-
-        if (palette) {
-          let minDist = Infinity;
-          let closestColor = palette[0];
-          for (const color of palette) {
-            const dist = Math.sqrt(
-              Math.pow(color[0] - r, 2) +
-              Math.pow(color[1] - g, 2) +
-              Math.pow(color[2] - b, 2)
-            );
-            if (dist < minDist) {
-              minDist = dist;
-              closestColor = color;
-            }
-          }
-          data[i] = closestColor[0];
-          data[i + 1] = closestColor[1];
-          data[i + 2] = closestColor[2];
-        } else {
-          r = Math.round(r / 85) * 85;
-          g = Math.round(g / 85) * 85;
-          b = Math.round(b / 85) * 85;
-          data[i] = Math.min(r, 255);
-          data[i + 1] = Math.min(g, 255);
-          data[i + 2] = Math.min(b, 255);
-        }
-      }
-    }
-
-    async function populateCameras() {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoDevices = devices.filter(device => device.kind === 'videoinput');
-      const select = document.getElementById('cameraSelect');
-
-      select.innerHTML = videoDevices
-        .map((device, i) => `<option value="${device.deviceId}">${device.label || `Camera ${i + 1}`}</option>`)
-        .join('');
-
-      select.addEventListener('change', () => initializeCamera(select.value));
-    }
-
-    document.getElementById('softFocusToggle').addEventListener('change', (e) => {
-      softFocusEnabled = e.target.checked;
-    });
-
-    document.getElementById('captureButton').addEventListener('click', () => {
-      const link = document.createElement('a');
-      link.href = outputCanvas.toDataURL('image/png');
-      link.download = `pixel-camera-${Date.now()}.png`;
-      link.click();
-    });
-
-    // Toggle settings visibility
-    const toggleButton = document.getElementById('toggleSettings');
-    const closeSettings = document.getElementById('closeSettings');
-    const settingsContainer = document.getElementById('settingsContainer');
-    let settingsVisible = false;
-
-    function toggleSettings() {
-      settingsVisible = !settingsVisible;
-      if (settingsVisible) {
-        settingsContainer.classList.add('visible');
-      } else {
-        settingsContainer.classList.remove('visible');
-      }
-    }
-
-    toggleButton.addEventListener('click', toggleSettings);
-    closeSettings.addEventListener('click', toggleSettings);
-
-    // Fullscreen functionality
-    const fullscreenButton = document.getElementById('fullscreenButton');
-    
-    function toggleFullscreen() {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(err => {
-          console.error(`Error attempting to enable fullscreen: ${err.message}`);
-        });
-        fullscreenButton.textContent = '❐';
-      } else {
-        if (document.exitFullscreen) {
-          document.exitFullscreen();
-          fullscreenButton.textContent = '⛶';
-        }
-      }
-    }
-    
-    fullscreenButton.addEventListener('click', toggleFullscreen);
-    
-    // Update button text when exiting fullscreen via ESC
-    document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement) {
-        fullscreenButton.textContent = '⛶';
-      }
-    });
-
-    // Initialize everything
-    initSliders();
-    initPaletteSelector();
-    populateCameras();
-    initializeCamera();
-
-    navigator.mediaDevices.addEventListener('devicechange', populateCameras);
+      apply();
+    })();
   </script>
 </body>
 </html>
