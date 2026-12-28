@@ -7,6 +7,7 @@ Serve the repository root over HTTP to try it (`python3 -m http.server`), then o
 |---|---|
 | `app.js`, `index.html`, `style.css` | the page |
 | `*-worker.js` | one Web Worker per engine |
+| `md-tables.js` | turns the HTML tables in the OCR markdown into pipe tables |
 | `wasm/*.wasm` | built by `native/build.sh` from pinned upstream commits and `native/patches` |
 | `denoiser.js` | port of the signal processing in fast-dpdfnet-vst2 `src/denoiser.h` |
 | `vendor/` | ONNX Runtime Web 1.22.0 (`ort.wasm.min.mjs` and its wasm) and the DPDFNet model |

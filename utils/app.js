@@ -1,5 +1,6 @@
 import { workerClient } from './rpc.js';
 import { concat, decodeAudio, record, resample, wavBlob } from './audio.js';
+import { pipeTables } from './md-tables.js';
 
 const $ = (id) => document.getElementById(id);
 const ocr = workerClient(new URL('./ocr-worker.js', import.meta.url));
@@ -71,7 +72,8 @@ async function toGray(blob) {
 }
 
 function showText() {
-  $('ocrText').value = page ? (page[view] ?? page.text) : '';
+  const text = page ? (page[view] ?? page.text) : '';
+  $('ocrText').value = view === 'markdown' ? pipeTables(text) : text;
 }
 
 async function readImage(blob) {
