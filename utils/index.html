@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080a0d">
+  <meta name="description" content="Desktop utilities in your browser: OCR a pasted image, encode text as a JSON string, speech to text and audio denoising. Nothing is uploaded.">
+  <title>Desktop Utilities · cnmoro</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cpath d='M5 17c3-9 6-9 9 0s6 9 9 0 3-5 4-3' fill='none' stroke='%23ffb454' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="back" href="../">← Apps</a>
+      <span class="private">Runs on your machine · nothing is uploaded</span>
+    </header>
+
+    <h1>Desktop utilities</h1>
+
+    <nav class="tabs" role="tablist" aria-label="Tools">
+      <button role="tab" data-tab="ocr">Image to text</button>
+      <button role="tab" data-tab="json">Text to JSON</button>
+      <button role="tab" data-tab="s2t">Speech to text</button>
+      <button role="tab" data-tab="denoise">Denoise audio</button>
+    </nav>
+
+    <!-- OCR -->
+    <section class="panel" id="ocr" role="tabpanel" hidden>
+      <div class="actions">
+        <button class="primary" id="ocrPaste">Paste image</button>
+        <button id="ocrOpen">Open image…</button>
+        <input type="file" id="ocrFile" accept="image/*" hidden>
+        <span class="hint">or press <kbd>Ctrl</kbd>+<kbd>V</kbd>, or drop an image here</span>
+      </div>
+      <p class="status" id="ocrStatus" role="status"></p>
+      <div class="ocr-grid" id="ocrGrid" hidden>
+        <figure><img id="ocrPreview" alt="The image being read"></figure>
+        <div class="out">
+          <div class="out-head">
+            <div class="seg" id="ocrView">
+              <button data-view="text" aria-pressed="true">Text</button>
+              <button data-view="structured_text" aria-pressed="false">Keep layout</button>
+              <button data-view="markdown" aria-pressed="false">Markdown</button>
+            </div>
+            <button data-copy="ocrText">Copy</button>
+          </div>
+          <textarea id="ocrText" rows="16" spellcheck="false" aria-label="Recognized text"></textarea>
+        </div>
+      </div>
+      <p class="about">Latin-script languages (English, Portuguese and so on).
+        <a href="https://github.com/cnmoro/faster-indra">faster-indra</a> compiled to WebAssembly (4 MB).</p>
+    </section>
+
+    <!-- JSON -->
+    <section class="panel" id="json" role="tabpanel" hidden>
+      <div class="actions">
+        <button class="primary" id="jsonPaste">Paste → copy as JSON</button>
+        <button id="jsonClear">Clear</button>
+        <span class="hint">one click: reads the clipboard and copies it back encoded</span>
+      </div>
+      <p class="status" id="jsonStatus" role="status"></p>
+      <label for="jsonIn">Text</label>
+      <textarea id="jsonIn" rows="9" placeholder="Type or paste text…" spellcheck="false"></textarea>
+      <div class="out-head">
+        <label for="jsonOut">JSON string</label>
+        <button data-copy="jsonOut">Copy</button>
+      </div>
+      <textarea id="jsonOut" rows="7" readonly spellcheck="false" class="mono"></textarea>
+    </section>
+
+    <!-- Speech to text -->
+    <section class="panel" id="s2t" role="tabpanel" hidden>
+      <div class="actions">
+        <button class="primary" id="asrRecord">● Record</button>
+        <button id="asrOpen">Open audio…</button>
+        <input type="file" id="asrFile" accept="audio/*,video/*" hidden>
+        <button id="asrStop" hidden>Cancel</button>
+        <div class="seg" id="asrLang" aria-label="Spoken language">
+          <button data-lang="pt">Português</button>
+          <button data-lang="en">English</button>
+        </div>
+        <span class="hint">or drop / paste an audio file</span>
+      </div>
+      <p class="status" id="asrStatus" role="status"></p>
+      <div class="out">
+        <div class="out-head">
+          <span class="label">Transcript</span>
+          <button id="asrCopy">Copy</button>
+        </div>
+        <div class="transcript" id="asrText" aria-live="polite"><span id="asrFinal"></span> <span id="asrPartial" class="partial"></span></div>
+      </div>
+      <p class="about">The first use downloads a 45 MB model.
+        <a href="https://github.com/cnmoro/faster-tinyasr">faster-tinyasr</a> compiled to WebAssembly (GPL-3.0).</p>
+    </section>
+
+    <!-- Denoise -->
+    <section class="panel" id="denoise" role="tabpanel" hidden>
+      <div class="actions">
+        <button class="primary" id="dnRecord">● Record</button>
+        <button id="dnOpen">Open audio…</button>
+        <input type="file" id="dnFile" accept="audio/*,video/*" hidden>
+        <span class="hint">or drop / paste an audio file</span>
+      </div>
+      <p class="status" id="dnStatus" role="status"></p>
+      <div class="players" id="dnPlayers" hidden>
+        <div><span class="label">Original</span><audio id="dnBefore" controls></audio></div>
+        <div><span class="label">Denoised</span><audio id="dnAfter" controls></audio></div>
+        <a class="button primary" id="dnDownload">Download WAV</a>
+      </div>
+      <p class="about">Removes background noise from speech. The result is 16 kHz mono (speech up to 8 kHz).
+        Model and processing from <a href="https://github.com/cnmoro/fast-dpdfnet-vst2">fast-dpdfnet-vst2</a>, run with ONNX Runtime Web.</p>
+    </section>
+
+    <footer>
+      <a href="licenses/">Licenses</a> ·
+      <a href="https://github.com/cnmoro/cnmoro.github.io/tree/main/utils">Source and build scripts</a>
+    </footer>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

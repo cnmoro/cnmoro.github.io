@@ -1,0 +1,175 @@
+diff --git a/src/kernels.rs b/src/kernels.rs
+index cfc3f03..c4f9c81 100644
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -204,8 +204,55 @@ fn rows(a: &[f32], k: usize, panel: &[f32], init: &[f32; NR], out: &mut [f32], s
+ 
+ 
+ 
++/// wasm: explicit SIMD128. LLVM's auto-vectorized version keeps more accumulators than a wasm engine has registers
++/// for; 3 rows x 4 vectors at a time fits.
++#[cfg(target_arch = "wasm32")]
++#[inline(always)]
++#[allow(unsafe_code)]
++fn kernel<const R: usize>(a: &[f32], k: usize, panel: &[f32], init: &[f32; NR], out: &mut [[f32; NR]; R]) {
++    use core::arch::wasm32::*;
++    #[inline(always)]
++    unsafe fn block<const B: usize>(a: *const f32, k: usize, panel: *const f32, init: &[f32; NR], out: *mut f32) {
++        // SAFETY: the caller's a holds B rows of k, panel k x 16, out B rows of 16.
++        unsafe {
++            let p = init.as_ptr() as *const v128;
++            let start = [v128_load(p), v128_load(p.add(1)), v128_load(p.add(2)), v128_load(p.add(3))];
++            let mut acc = [start; B];
++            for i in 0..k {
++                let q = (panel as *const v128).add(i * 4);
++                let (b0, b1, b2, b3) = (v128_load(q), v128_load(q.add(1)), v128_load(q.add(2)), v128_load(q.add(3)));
++                for r in 0..B {
++                    let x = v128_load32_splat(a.add(r * k + i) as *const u32);
++                    acc[r][0] = f32x4_add(acc[r][0], f32x4_mul(x, b0));
++                    acc[r][1] = f32x4_add(acc[r][1], f32x4_mul(x, b1));
++                    acc[r][2] = f32x4_add(acc[r][2], f32x4_mul(x, b2));
++                    acc[r][3] = f32x4_add(acc[r][3], f32x4_mul(x, b3));
++                }
++            }
++            for r in 0..B {
++                for j in 0..4 {
++                    v128_store(out.add(r * NR + 4 * j) as *mut v128, acc[r][j]);
++                }
++            }
++        }
++    }
++    assert!(a.len() >= R * k && panel.len() >= k * NR);
++    let mut r = 0;
++    // SAFETY: rows r..r + B stay below R; the slices are asserted above.
++    unsafe {
++        while r + 3 <= R {
++            block::<3>(a.as_ptr().add(r * k), k, panel.as_ptr(), init, out[r].as_mut_ptr());
++            r += 3;
++        }
++        while r < R {
++            block::<1>(a.as_ptr().add(r * k), k, panel.as_ptr(), init, out[r].as_mut_ptr());
++            r += 1;
++        }
++    }
++}
++
+ /// out = init + rows(a) x panel, for R rows of `a` (each k long) and one panel of NR columns.
+-#[cfg(not(target_arch = "aarch64"))]
++#[cfg(not(any(target_arch = "aarch64", target_arch = "wasm32")))]
+ #[inline(always)]
+ fn kernel<const R: usize>(a: &[f32], k: usize, panel: &[f32], init: &[f32; NR], out: &mut [[f32; NR]; R]) {
+     let rows: [&[f32]; R] = core::array::from_fn(|r| &a[r * k..(r + 1) * k]);
+@@ -831,6 +878,9 @@ pub fn path() -> Path {
+         // TINYASR_INT8=scalar (portable); TINYASR_INT8=0 or no AVX: f32
+         {
+             static P: std::sync::OnceLock<Path> = std::sync::OnceLock::new();
++            #[cfg(target_arch = "wasm32")]
++            return *P.get_or_init(|| Path::Scalar); // the integer kernel is SIMD128 there (`tile_wasm`)
++            #[cfg(not(target_arch = "wasm32"))]
+             *P.get_or_init(|| match std::env::var("TINYASR_INT8").as_deref() {
+                 Ok("0") => Path::F32,
+                 Ok("scalar") => Path::Scalar,
+@@ -1693,7 +1743,23 @@ fn quant8(x: &[f32], inv: f32, out: &mut [i8]) {
+         let b = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(x.as_ptr().add(4)), v));
+         vst1_s8(out.as_mut_ptr(), vqmovn_s16(vcombine_s16(vqmovn_s32(a), vqmovn_s32(b))));
+     }
+-    #[cfg(not(target_arch = "aarch64"))]
++    #[cfg(target_arch = "wasm32")]
++    #[allow(unsafe_code)]
++    // SAFETY: x and out hold 8 values (asserted).
++    unsafe {
++        use core::arch::wasm32::*;
++        assert!(x.len() >= 8 && out.len() >= 8);
++        let v = f32x4_splat(inv);
++        let sign = u32x4_splat(0x8000_0000);
++        let round = |p: *const f32| {
++            let r = f32x4_mul(v128_load(p as *const v128), v);
++            // round half away from zero: add 0.5 with r's sign, truncate
++            i32x4_trunc_sat_f32x4(f32x4_add(r, v128_or(f32x4_splat(0.5), v128_and(r, sign))))
++        };
++        let s = i16x8_narrow_i32x4(round(x.as_ptr()), round(x.as_ptr().add(4)));
++        v128_store64_lane::<0>(i8x16_narrow_i16x8(s, s), out.as_mut_ptr() as *mut u64);
++    }
++    #[cfg(not(any(target_arch = "aarch64", target_arch = "wasm32")))]
+     for (v, o) in x[..8].iter().zip(out[..8].iter_mut()) {
+         let r = v * inv;
+         *o = (r + if r >= 0.0 { 0.5 } else { -0.5 }) as i8; // round half away from zero
+@@ -1737,10 +1803,78 @@ fn tile(path: Path, rp: usize, int4: bool, a: &[i8], sa: &[f32], w: &[u8], sw: &
+                 }
+             }
+         }
++        #[cfg(target_arch = "wasm32")]
++        _ => tile_wasm(rp, int4, a, sa, w, sw, k, g, t),
++        #[cfg(not(target_arch = "wasm32"))]
+         _ => tile_scalar(rp, int4, a, sa, w, sw, k, g, t),
+     }
+ }
+ 
++/// `tile_scalar` with SIMD128 (`i32x4.dot_i16x8_s`): the same integer sums, so the same results.
++#[cfg(target_arch = "wasm32")]
++#[allow(clippy::too_many_arguments, unsafe_code)]
++fn tile_wasm(rp: usize, int4: bool, a: &[i8], sa: &[f32], w: &[u8], sw: &[f32], k: usize, g: usize, t: &mut [[[f32; 4]; 4]; RPMAX]) {
++    use core::arch::wasm32::*;
++    let ng = k / g;
++    let kstep = if int4 { 4 } else { 8 }; // weight bytes per output column and k
++    assert!(a.len() >= rp * 2 * k && sa.len() >= rp * ng * 4 && w.len() >= k * kstep && sw.len() >= ng * 8 && g % 16 == 0 && k % g == 0);
++    for pp in 0..4 {
++        // one output pair (2 columns) x the row pairs: the 4 lanes of each block, in MMLA_LANES order
++        let mut f = [f32x4_splat(0.0); 2];
++        let base = pp * 16;
++        for c in 0..ng {
++            let mut acc = [[i32x4_splat(0); 4]; 2]; // [row pair][lane]
++            let mut kk = c * g;
++            while kk < (c + 1) * g {
++                // SAFETY: kk + 16 <= k; every read is inside the slices asserted above.
++                unsafe {
++                    let mut weights = [i16x8_splat(0); 4]; // column x (first 8 k, next 8 k)
++                    for col in 0..2 {
++                        let off = base + col * 8;
++                        if int4 {
++                            // one byte per k and output: low nibbles k..k + 8, high nibbles k + 8..k + 16
++                            let b = i16x8_load_extend_u8x8(w.as_ptr().add((kk / 16) * 64 + off));
++                            weights[col * 2] = i16x8_shr(i16x8_shl(b, 12), 8);
++                            weights[col * 2 + 1] = v128_and(i16x8_shr(i16x8_shl(b, 8), 8), i16x8_splat(-16));
++                        } else {
++                            let p = w.as_ptr().add((kk / 8) * 64 + off) as *const i8;
++                            weights[col * 2] = i16x8_load_extend_i8x8(p);
++                            weights[col * 2 + 1] = i16x8_load_extend_i8x8(p.add(64));
++                        }
++                    }
++                    for r in 0..rp {
++                        let act = a.as_ptr().add(r * 2 * k + kk * 2);
++                        for row in 0..2 {
++                            let lo = i16x8_load_extend_i8x8(act.add(row * 8));
++                            let hi = i16x8_load_extend_i8x8(act.add(16 + row * 8));
++                            for col in 0..2 {
++                                let s = i32x4_add(i32x4_dot_i16x8(lo, weights[col * 2]), i32x4_dot_i16x8(hi, weights[col * 2 + 1]));
++                                acc[r][row * 2 + col] = i32x4_add(acc[r][row * 2 + col], s);
++                            }
++                        }
++                    }
++                }
++                kk += 16;
++            }
++            // SAFETY: sw holds ng x 8 and sa rp x ng x 4 values (asserted).
++            let s2 = unsafe { v128_load64_zero(sw.as_ptr().add(c * 8 + 2 * pp) as *const u64) };
++            let sw2 = i32x4_shuffle::<0, 1, 0, 1>(s2, s2);
++            for r in 0..rp {
++                let [x, y, z, u] = acc[r];
++                let xy = i32x4_add(i32x4_shuffle::<0, 4, 1, 5>(x, y), i32x4_shuffle::<2, 6, 3, 7>(x, y));
++                let zu = i32x4_add(i32x4_shuffle::<0, 4, 1, 5>(z, u), i32x4_shuffle::<2, 6, 3, 7>(z, u));
++                let d = i32x4_add(i64x2_shuffle::<0, 2>(xy, zu), i64x2_shuffle::<1, 3>(xy, zu));
++                let sav = unsafe { v128_load(sa.as_ptr().add((r * ng + c) * 4) as *const v128) };
++                f[r] = f32x4_add(f[r], f32x4_mul(f32x4_convert_i32x4(d), f32x4_mul(sav, sw2)));
++            }
++        }
++        for r in 0..rp {
++            // SAFETY: t[r][pp] holds 4 floats.
++            unsafe { v128_store(t[r][pp].as_mut_ptr() as *mut v128, f[r]) };
++        }
++    }
++}
++
+ /// The integer product in plain Rust, same layout and lane order (MMLA_LANES).
+ #[allow(clippy::too_many_arguments)]
+ fn tile_scalar(rp: usize, int4: bool, a: &[i8], sa: &[f32], w: &[u8], sw: &[f32], k: usize, g: usize, t: &mut [[[f32; 4]; 4]; RPMAX]) {

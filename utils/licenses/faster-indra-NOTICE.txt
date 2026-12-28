@@ -1,0 +1,12 @@
+faster-indra
+Copyright 2026 cnmoro
+
+This product embeds the Indra Tiny OCR models (det, rec, order, orient,
+tsr_rel, tsr_split, meta.json, table_verify.json) by Datalab
+(https://github.com/datalab-to/indra, https://huggingface.co/datalab-to/indra-tiny),
+licensed under the Apache License 2.0 (see models/LICENSE). The OCR pipeline
+in src/ is a Rust port of the indra_ocr Python package (Apache License 2.0).
+
+src/prep.rs (denoising, binarization) and src/structured.rs (structured_text)
+are ported from faster-paddle (https://github.com/cnmoro/faster-paddle),
+MIT License, Copyright (c) 2026 cnmoro.

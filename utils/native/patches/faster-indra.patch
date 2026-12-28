@@ -1,0 +1,29 @@
+diff --git a/src/pipeline.rs b/src/pipeline.rs
+index 235e6f8..1e70614 100644
+--- a/src/pipeline.rs
++++ b/src/pipeline.rs
+@@ -119,7 +119,14 @@ impl Engine {
+         let window = meta["rec_window"].as_u64().unwrap_or(1) as usize;
+         let long_side = meta["det_long_side"].as_u64().unwrap_or(1024) as usize;
+         let linear = meta["order_thumbs_interp"].as_str() == Some("linear");
+-        let (det, rec, order, orient, rel, split) = std::thread::scope(|s| {
++        let (det, rec, order, orient, rel, split) = if cfg!(target_family = "wasm") {
++            let load = |b: &'static [u8], l: &str| {
++                let mut m = Model::load(b);
++                m.label = l.to_string();
++                m
++            };
++            (load(DET, "det"), load(REC, "rec"), load(ORDER, "order"), load(ORIENT, "orient"), load(TSR_REL, "tsr_rel"), load(TSR_SPLIT, "tsr_split"))
++        } else { std::thread::scope(|s| {
+             let load = |b: &'static [u8], l: &str| {
+                 let mut m = Model::load(b);
+                 m.label = l.to_string();
+@@ -132,7 +139,7 @@ impl Engine {
+             let e = s.spawn(move || load(TSR_REL, "tsr_rel"));
+             let f = s.spawn(move || load(TSR_SPLIT, "tsr_split"));
+             (a.join().unwrap(), b.join().unwrap(), c.join().unwrap(), d.join().unwrap(), e.join().unwrap(), f.join().unwrap())
+-        });
++        }) };
+         let n_vocab = rel.meta("n_vocab").and_then(|v| v.parse().ok()).unwrap_or(0);
+         let tv: serde_json::Value = serde_json::from_str(TABLE_VERIFY).unwrap();
+         Engine {
