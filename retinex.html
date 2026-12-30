@@ -2,87 +2,154 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Live Retinex Camera</title>
     <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            margin: 0;
-            padding: 0;
-            background-color: #111;
-            color: white;
-            font-family: sans-serif;
+            background: #0b0b0d;
+            color: #eee;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             display: flex;
             flex-direction: column;
             height: 100vh;
+            height: 100dvh; /* what the phone's browser bars leave */
             overflow: hidden;
         }
-        #controls {
-            padding: 15px;
-            background: rgba(0, 0, 0, 0.8);
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            z-index: 10;
-        }
-        select {
-            padding: 10px;
-            font-size: 16px;
-            border-radius: 5px;
-            border: 1px solid #444;
-            background: #222;
-            color: white;
-        }
-        #canvas-container {
-            flex-grow: 1;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            overflow: hidden;
+        /* min-width/height 0: the picture shrinks to the room left, never pushes the controls out */
+        #view {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            position: relative;
             background: #000;
         }
         canvas {
-            max-width: 100%;
-            max-height: 100%;
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
             object-fit: contain;
         }
         #fps {
             position: absolute;
-            top: 10px;
-            left: 10px;
-            color: lime;
-            font-weight: bold;
-            text-shadow: 1px 1px 2px black;
-            z-index: 20;
+            top: max(10px, env(safe-area-inset-top));
+            left: max(10px, env(safe-area-inset-left));
+            padding: 3px 8px;
+            border-radius: 12px;
+            background: rgba(0, 0, 0, 0.55);
+            color: #7dff7d;
+            font: 600 12px ui-monospace, monospace;
+        }
+        #controls {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 10px;
+            padding-bottom: max(10px, env(safe-area-inset-bottom));
+        }
+        #filters {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+            border: 0;
+        }
+        #filters input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+        #filters span {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            padding: 6px;
+            border: 1px solid #333;
+            border-radius: 10px;
+            background: #17171b;
+            font-size: 14px;
+            text-align: center;
+            cursor: pointer;
+            user-select: none;
+        }
+        #filters input:checked + span {
+            border-color: #6fb6ff;
+            background: #173049;
+            color: #cfe6ff;
+        }
+        #filters input:focus-visible + span {
+            outline: 2px solid #6fb6ff;
+            outline-offset: 2px;
+        }
+        #devices {
+            display: flex;
+            gap: 6px;
+        }
+        select {
+            min-width: 0;
+            min-height: 44px;
+            padding: 0 10px;
+            border: 1px solid #333;
+            border-radius: 10px;
+            background: #17171b;
+            color: #eee;
+            font-size: 16px; /* smaller makes iOS zoom in */
+        }
+        #cameraSelect { flex: 1; }
+
+        @media (max-width: 480px) {
+            #filters { grid-template-columns: repeat(2, 1fr); }
+        }
+        /* phone on its side: controls beside the picture */
+        @media (orientation: landscape) and (max-height: 600px) {
+            body { flex-direction: row; }
+            #controls {
+                width: 190px;
+                flex: none;
+                margin: 0;
+                justify-content: center;
+                overflow-y: auto;
+                padding-right: max(10px, env(safe-area-inset-right));
+            }
+            #filters { grid-template-columns: 1fr; }
+            #filters span { min-height: 40px; }
+            #devices { flex-direction: column; }
         }
     </style>
 </head>
 <body>
 
-    <div id="fps">FPS: 0</div>
-
-    <div id="canvas-container">
+    <div id="view">
         <canvas id="outputCanvas"></canvas>
+        <div id="fps">FPS: 0</div>
     </div>
 
     <div id="controls">
-        <select id="cameraSelect"></select>
-        <select id="filterSelect">
-            <option value="original">Original</option>
-            <option value="ssr">Single-Scale Retinex (Grayscale)</option>
-            <option value="msr">Multi-Scale Retinex (Grayscale)</option>
-            <option value="msr_color">MSR Color (Lightness)</option>
-        </select>
-        <select id="sizeSelect">
-            <option value="640x480">480p (faster)</option>
-            <option value="1280x720">720p (sharper)</option>
-        </select>
+        <fieldset id="filters" aria-label="Filter">
+            <label><input type="radio" name="filter" value="original" checked><span>Original</span></label>
+            <label><input type="radio" name="filter" value="ssr"><span>Single-scale</span></label>
+            <label><input type="radio" name="filter" value="msr"><span>Multi-scale</span></label>
+            <label><input type="radio" name="filter" value="msr_color"><span>Colour MSR</span></label>
+        </fieldset>
+        <div id="devices">
+            <select id="cameraSelect" aria-label="Camera"></select>
+            <select id="sizeSelect" aria-label="Resolution">
+                <option value="640x480">480p</option>
+                <option value="1280x720">720p</option>
+            </select>
+        </div>
     </div>
 
     <script>
         const canvas = document.getElementById('outputCanvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         const cameraSelect = document.getElementById('cameraSelect');
-        const filterSelect = document.getElementById('filterSelect');
+        const filters = document.getElementById('filters');
+        const chosenFilter = () => filters.querySelector('input:checked').value;
         const sizeSelect = document.getElementById('sizeSelect');
         // phones start at the lighter size
         sizeSelect.value = matchMedia('(pointer: coarse)').matches ? '640x480' : '1280x720';
@@ -224,7 +291,7 @@
             }
         }
 
-        filterSelect.addEventListener('change', () => { limits = null; });
+        filters.addEventListener('change', () => { limits = null; });
 
         // --- Camera and frame loop ---
         let currentStream = null;
@@ -263,7 +330,7 @@
                 canvas.height = height;
             }
             ctx.drawImage(video, 0, 0, width, height);
-            const filter = filterSelect.value;
+            const filter = chosenFilter();
             if (filter !== 'original') {
                 const imageData = ctx.getImageData(0, 0, width, height);
                 applyRetinex(imageData.data, width, height, filter);

@@ -71,12 +71,14 @@
   #btnStart:active { background:var(--accent); color:#000; }
   #btnTune { padding:8px 16px; font-size:0.85rem; border-color:var(--dim); color:var(--dim); }
   #btnTune.active { border-color:var(--accent); color:var(--accent); }
-  #tune { display:flex; flex-direction:column; gap:10px; width:min(320px,100%); padding:14px; background:rgba(0,0,0,0.75); border:1px solid #333; border-radius:6px; font-size:0.65rem; letter-spacing:0.1em; }
+  #tune { display:flex; flex-direction:column; gap:10px; width:min(320px,100%); max-height:52dvh; overflow-y:auto; padding:14px; background:rgba(0,0,0,0.75); border:1px solid #333; border-radius:6px; font-size:0.65rem; letter-spacing:0.1em; }
   #tune[hidden] { display:none; }
   #tune label { display:grid; grid-template-columns:110px 1fr 54px; align-items:center; gap:8px; }
   #tune input { width:100%; accent-color:var(--accent); }
   #tune output { text-align:right; color:var(--accent); }
-  #btnZoom { padding:6px 12px; font-size:0.85rem; border-color:var(--dim); color:#e8e8e8; }
+  #tune .btn { flex:none; padding:6px 12px; font-size:0.85rem; border-color:var(--dim); color:#e8e8e8; }
+  #btnCalibrate { border-color:var(--accent) !important; color:var(--accent) !important; }
+  #tune [hidden] { display:none; }
   #tune p { color:#999; line-height:1.6; letter-spacing:0.04em; }
   #errorMsg { color:var(--danger); font-size:0.7rem; letter-spacing:0.1em; text-align:center; display:none; line-height:1.6; max-width:300px; }
 </style>
@@ -112,10 +114,13 @@
     <div id="controls">
       <div id="recTimer">● REC <span id="recTime">00:00</span></div>
       <div id="tune" hidden>
-        <label>CAMERA DELAY <input type="range" id="inDelay" min="-60" max="200" step="5"><output id="outDelay"></output></label>
+        <button class="btn" id="btnCalibrate">CALIBRATE DELAY</button>
+        <p id="calStatus">Point at something with clear edges, tap CALIBRATE, then roll the phone left and right, fast and slow, for 6 seconds.</p>
+        <label>CAMERA DELAY <input type="range" id="inDelay" min="-60" max="300" step="2"><output id="outDelay"></output></label>
         <label>FIELD OF VIEW <input type="range" id="inFov" min="50" max="100" step="1"><output id="outFov"></output></label>
         <button class="btn" id="btnZoom"></button>
-        <p>With the horizon held, rock the phone quickly and move CAMERA DELAY until the picture stays still. FIELD OF VIEW sets how far it shifts when you tilt up or down.</p>
+        <button class="btn" id="btnFps"></button>
+        <button class="btn" id="btnLog" hidden>SAVE LOG</button>
       </div>
       <div id="statusBar">GYRO: STANDBY</div>
       <div id="btnRow">
@@ -209,6 +214,86 @@
     const shift = clamp(-focal * scale * tan, -slack, slack);
     return { scale, shift };
   }
+  // Camera frames come at a steady rate but their timestamps wobble. Follow them
+  // only slowly, so the wobble does not turn into a shaking picture.
+  function frameClock() {
+    let last = null, previous = null;
+    const gaps = [];
+    return (raw) => {
+      if (previous !== null) {
+        gaps.push(raw - previous);
+        if (gaps.length > 45) gaps.shift();
+      }
+      previous = raw;
+      const median = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+      if (last === null || !(median > 5)) return (last = raw);
+      const frames = gaps.reduce((n, g) => n + Math.max(1, Math.round(g / median)), 0);
+      const period = gaps.reduce((sum, g) => sum + g, 0) / frames;
+      const steps = Math.round((raw - last) / period);
+      const expected = last + steps * period;
+      // a stall or a change of frame rate: start over from the timestamp
+      if (steps < 1 || steps > 4 || Math.abs(raw - expected) > period * 0.75) return (last = raw);
+      return (last = expected + (raw - expected) * 0.1);
+    };
+  }
+
+  // Directions of the edges in a grey image, in 360 one-degree bins, from the
+  // disc in the middle so that the frame's own borders do not count. Turning the
+  // picture turns this histogram; moving it hardly changes it.
+  function edgeDirections(gray, w, h) {
+    const bins = new Float64Array(360);
+    const radius = Math.min(w, h) / 2 - 2;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        if ((x - w / 2) ** 2 + (y - h / 2) ** 2 > radius * radius) continue;
+        const i = y * w + x;
+        const gx = 3 * (gray[i - w + 1] - gray[i - w - 1]) + 10 * (gray[i + 1] - gray[i - 1]) + 3 * (gray[i + w + 1] - gray[i + w - 1]);
+        const gy = 3 * (gray[i + w - 1] - gray[i - w - 1]) + 10 * (gray[i + w] - gray[i - w]) + 3 * (gray[i + w + 1] - gray[i - w + 1]);
+        const strength = Math.hypot(gx, gy);
+        if (strength < 100) continue;
+        const angle = (Math.atan2(gy, gx) / RAD + 360) % 360;
+        const k = Math.floor(angle), f = angle - k;
+        bins[k % 360] += strength * (1 - f);
+        bins[(k + 1) % 360] += strength * f;
+      }
+    }
+    const mean = bins.reduce((sum, v) => sum + v, 0) / 360;
+    return bins.map((_, k) => (bins[(k + 359) % 360] + 2 * bins[k] + bins[(k + 1) % 360]) / 4 - mean);
+  }
+
+  // Degrees the second picture is turned from the first, clockwise on screen.
+  function turnBetween(a, b, max = 30) {
+    const score = (s) => a.reduce((sum, v, k) => sum + v * b[(k + s + 360) % 360], 0);
+    let best = 0, top = -Infinity;
+    for (let s = -max; s <= max; s++) {
+      const v = score(s);
+      if (v > top) { top = v; best = s; }
+    }
+    const left = score(best - 1), right = score(best + 1);
+    const curve = left - 2 * top + right;
+    return best + (curve < 0 ? clamp((left - right) / 2 / curve, -0.5, 0.5) : 0);
+  }
+
+  // The camera delay (ms) at which the sensor's rotation between frames best
+  // matches the picture's. frames: [{t, turn}], turn since the frame before.
+  //   match: correlation, 1 is perfect. motion: typical degrees per frame.
+  function findDelay(frames, samples, screenAngle, sign) {
+    let best = null;
+    const roll = (t) => attitude(sampleAt(samples, t), screenAngle).roll;
+    for (let delay = -60; delay <= 300; delay += 2) {
+      let xy = 0, xx = 0, yy = 0;
+      for (let i = 1; i < frames.length; i++) {
+        const sensed = normalizeAngle(roll(frames[i].t - delay) - roll(frames[i - 1].t - delay));
+        const seen = sign * frames[i].turn;
+        xy += sensed * seen;
+        xx += sensed * sensed;
+        yy += seen * seen;
+      }
+      const match = xy / Math.sqrt(xx * yy || 1);
+      if (!best || match > best.match) best = { delay, match, motion: Math.sqrt(xx / (frames.length - 1)) };
+    }
+    return best;
+  }
   // ── end of math ────────────────────────────────────────────────────────────
 
   const $ = (id) => document.getElementById(id);
@@ -241,6 +326,7 @@
   let delay = Number(stored('delay', 30));
   let fov = Number(stored('fov', 75));
   let zoom = stored('zoom', 'fixed');
+  let fps = Number(stored('fps', 30));
 
   function showSettings() {
     $('inDelay').value = delay;
@@ -248,6 +334,7 @@
     $('outDelay').textContent = delay + ' ms';
     $('outFov').textContent = fov + '°';
     btnZoom.textContent = zoom === 'fixed' ? 'ZOOM: FIXED (SOLID, TIGHTER)' : 'ZOOM: AUTO (WIDER, PULSES)';
+    $('btnFps').textContent = fps === 60 ? 'CAMERA: 60 FPS (LESS BLUR)' : 'CAMERA: 30 FPS (MORE VIEW)';
   }
   $('inDelay').addEventListener('input', (e) => { delay = Number(e.target.value); store('delay', delay); showSettings(); });
   $('inFov').addEventListener('input', (e) => { fov = Number(e.target.value); store('fov', fov); showSettings(); });
@@ -256,7 +343,76 @@
     $('tune').hidden = !$('tune').hidden;
     btnTune.classList.toggle('active', !$('tune').hidden);
   });
+  $('btnFps').addEventListener('click', () => {
+    fps = fps === 60 ? 30 : 60;
+    store('fps', fps);
+    showSettings();
+    if (isRecording) btnRecord.click();
+    initCamera(true);
+  });
   showSettings();
+
+  // ── Calibration ────────────────────────────────────────────────────────────
+  const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  let calibration = null; // while collecting: {frames, edges}
+  let log = null;
+
+  function watchFrame(t, raw, captureTime) {
+    const k = 160 / Math.max(camFeed.videoWidth, camFeed.videoHeight);
+    const w = Math.round(camFeed.videoWidth * k), h = Math.round(camFeed.videoHeight * k);
+    if (probe.canvas.width !== w || probe.canvas.height !== h) {
+      probe.canvas.width = w;
+      probe.canvas.height = h;
+    }
+    probe.drawImage(camFeed, 0, 0, w, h);
+    const rgba = probe.getImageData(0, 0, w, h).data;
+    const gray = new Uint8Array(w * h);
+    for (let i = 0; i < gray.length; i++) gray[i] = (rgba[4 * i] * 77 + rgba[4 * i + 1] * 150 + rgba[4 * i + 2] * 29) >> 8;
+    const edges = edgeDirections(gray, w, h);
+    calibration.frames.push({ t, raw, captureTime, now: performance.now(), turn: calibration.edges ? turnBetween(calibration.edges, edges) : 0 });
+    calibration.edges = edges;
+  }
+
+  function finishCalibration() {
+    const { frames } = calibration;
+    calibration = null;
+    $('btnCalibrate').disabled = false;
+    // a still phone sends few readings: that is for the movement check below
+    const result = samples.length > 1 && frames.length > 30 ? findDelay(frames, samples, getScreenAngle(), signFlip) : null;
+    log = { userAgent: navigator.userAgent, screenAngle: getScreenAngle(), source: $('dSrc').textContent, camera: rawStream.getVideoTracks()[0].getSettings(), delayBefore: delay, result, frames, samples: samples.slice() };
+    $('btnLog').hidden = false;
+    let message;
+    if (!result) {
+      message = samples.length > 1 ? 'Too few camera frames. Try again.' : 'No motion sensor readings.';
+    } else if (result.motion < 0.7) {
+      message = 'Not enough movement. Roll the phone more and try again.';
+    } else if (result.match < 0.6) {
+      message = 'No clear match (' + Math.round(Math.max(0, result.match) * 100) + '%). Point at something with more detail, or try FLIP, and repeat.';
+    } else {
+      delay = result.delay;
+      store('delay', delay);
+      showSettings();
+      message = 'Camera delay set to ' + delay + ' ms (match ' + Math.round(result.match * 100) + '%).';
+    }
+    $('calStatus').textContent = message;
+  }
+
+  $('btnCalibrate').addEventListener('click', () => {
+    if (!rawStream || calibration) return;
+    calibration = { frames: [], edges: null };
+    $('btnCalibrate').disabled = true;
+    let left = 6;
+    const count = () => {
+      if (!left) return finishCalibration();
+      $('calStatus').textContent = 'ROLL LEFT AND RIGHT… ' + left--;
+      setTimeout(count, 1000);
+    };
+    count();
+  });
+
+  $('btnLog').addEventListener('click', () => {
+    saveFile(new Blob([JSON.stringify(log)], { type: 'application/json' }), 'horizon-lock-log-' + Date.now() + '.json');
+  });
 
   // ── Motion sensors ─────────────────────────────────────────────────────────
   let sensorWorks = false;
@@ -268,7 +424,7 @@
     const t = Math.abs(now - time) < 1000 ? time : now;
     if (samples.length && t <= samples[samples.length - 1].t) return;
     samples.push({ t, up });
-    while (samples.length > 120) samples.shift();
+    while (samples.length > 1200) samples.shift(); // about 20 s, for calibration
     if ($('dSrc').textContent !== source) $('dSrc').textContent = source;
     if (!statusBar.className) statusBar.textContent = 'GYRO: ACTIVE';
   }
@@ -334,11 +490,15 @@
     if (canvas.width !== W || canvas.height !== H) {
       canvas.width = W;
       canvas.height = H;
-      $('dOut').textContent = W + '×' + H;
     }
+    const rate = Math.round(rawStream.getVideoTracks()[0].getSettings().frameRate || 0);
+    const label = W + '×' + H + (rate ? ' @' + rate : '');
+    if ($('dOut').textContent !== label) $('dOut').textContent = label;
   }
 
   // ── Render: once per camera frame ──────────────────────────────────────────
+  let clock = frameClock();
+  let hudAt = 0;
   function render(captureTime) {
     const vw = camFeed.videoWidth, vh = camFeed.videoHeight;
     if (!vw) return;
@@ -346,8 +506,10 @@
 
     // the orientation the phone had when this frame was taken
     const now = performance.now();
-    const taken = captureTime && Math.abs(now - captureTime) < 1000 ? captureTime : now - 60;
+    const raw = captureTime && Math.abs(now - captureTime) < 1000 ? captureTime : now - 60;
+    const taken = clock(raw);
     view = attitudeAt(taken - delay);
+    if (calibration) watchFrame(taken, raw, captureTime);
 
     const correction = locked ? -signFlip * normalizeAngle(view.roll - ref.roll) : 0;
     const tilt = locked ? view.elevation - ref.elevation : 0;
@@ -360,6 +522,9 @@
     ctx.translate(0, p.shift);
     ctx.drawImage(camFeed, -vw * p.scale / 2, -vh * p.scale / 2, vw * p.scale, vh * p.scale);
 
+    // ten times a second is enough for the readouts, and leaves time for frames
+    if (now - hudAt < 100) return;
+    hudAt = now;
     $('dRoll').textContent = view.roll.toFixed(1) + '°';
     $('dPitch').textContent = view.elevation.toFixed(1) + '°';
     $('dRef').textContent = ref.roll.toFixed(1) + '°';
@@ -412,11 +577,13 @@
 
     try {
       rawStream = await navigator.mediaDevices.getUserMedia({
-        // 4:3 is the whole sensor: more picture to rotate within than 16:9
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
+        // 4:3 is the whole sensor, with more picture to rotate within than 16:9;
+        // phones mostly offer 60 fps only at 16:9
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: fps === 60 ? 1080 : 1440 }, frameRate: { ideal: fps } },
         audio: true,
       });
       camFeed.srcObject = rawStream;
+      clock = frameClock();
       await new Promise((r) => { camFeed.onloadedmetadata = r; });
       await camFeed.play();
       sizeCanvas();
@@ -517,10 +684,14 @@
   function saveVideo(parts, mime) {
     if (!parts.length) return;
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+    saveFile(new Blob(parts, { type: mime }), 'horizon-lock-' + Date.now() + '.' + ext);
+  }
+
+  function saveFile(blob, name) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'horizon-lock-' + Date.now() + '.' + ext;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
