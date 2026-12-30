@@ -2,6 +2,7 @@
 <html>
 
 <head>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Real-Time Pixel Camera</title>
   <link rel="icon" href="data:,">
@@ -26,8 +27,11 @@
       flex: 1;
       width: 100%;
       height: 100%;
+      min-height: 0;
       object-fit: cover;
       display: block;
+      /* the canvas has one pixel per block: scale it up without smoothing */
+      image-rendering: pixelated;
     }
 
     /* Portrait mode controls (default) */
@@ -518,6 +522,10 @@
           <input type="checkbox" id="softFocusToggle">
           <span>Soft Focus</span>
         </label>
+        <label class="checkbox-control">
+          <input type="checkbox" id="ditherToggle">
+          <span>Dithering</span>
+        </label>
       </div>
     </div>
   </div>
@@ -538,19 +546,15 @@
       'twilight-5': [[251, 187, 173], [238, 134, 149], [74, 122, 150], [51, 63, 88]]
     };
 
-    let currentStream;
     const outputCanvas = document.getElementById('outputCanvas');
-    const ctx = outputCanvas.getContext('2d');
-    let targetWidth = 256;
+    const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
     let pixelScale = 4;
     let selectedPalette = null;
     let brightnessFactor = 1.0;
     let contrastFactor = 1.0;
     let softFocusEnabled = false;
+    let ditherEnabled = false;
     let isLandscape = false;
-
-    const fullSizeCanvas = document.createElement('canvas');
-    const fullSizeCtx = fullSizeCanvas.getContext('2d');
 
     // Check orientation and update layout
     function updateOrientation() {
@@ -606,7 +610,6 @@
           const sliderName = slider.dataset.slider;
           if (sliderName === 'pixelSize') {
             pixelScale = Math.round(value);
-            targetWidth = Math.max(16, Math.floor(window.innerWidth / pixelScale));
           } else if (sliderName === 'brightness') {
             brightnessFactor = value;
           } else if (sliderName === 'contrast') {
@@ -699,165 +702,222 @@
       });
     }
 
-    function resizeCanvas() {
-      outputCanvas.width = window.innerWidth;
-      outputCanvas.height = window.innerHeight;
-    }
-
-    window.addEventListener('resize', () => {
-      resizeCanvas();
-      updateOrientation();
-    });
-    resizeCanvas();
+    window.addEventListener('resize', updateOrientation);
     updateOrientation();
 
-    async function initializeCamera(deviceId) {
-      if (currentStream) currentStream.getTracks().forEach(track => track.stop());
+    // --- Pixel processing ---
 
-      const constraints = {
-        video: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          facingMode: deviceId ? undefined : 'environment'
+    // One canvas pixel per block of the screen: follows the slider and rotation
+    function sizeCanvas() {
+      const cols = Math.max(16, Math.round(window.innerWidth / pixelScale));
+      const rows = Math.max(16, Math.round(cols * window.innerHeight / window.innerWidth));
+      if (outputCanvas.width !== cols || outputCanvas.height !== rows) {
+        outputCanvas.width = cols;
+        outputCanvas.height = rows;
+      }
+    }
+
+    // [1 2 1] blur in both directions
+    function softFocus(data, w, h) {
+      const src = data.slice();
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const left = x > 0 ? 4 : 0, right = x < w - 1 ? 4 : 0;
+          const up = y > 0 ? w * 4 : 0, down = y < h - 1 ? w * 4 : 0;
+          for (let c = i; c < i + 3; c++) {
+            data[c] = (
+              src[c - up - left] + 2 * src[c - up] + src[c - up + right] +
+              2 * src[c - left] + 4 * src[c] + 2 * src[c + right] +
+              src[c + down - left] + 2 * src[c + down] + src[c + down + right]
+            ) / 16;
+          }
         }
-      };
+      }
+    }
+
+    const tone = new Uint8ClampedArray(256);
+    let toneKey = '';
+    function adjust(data) {
+      const key = brightnessFactor + '/' + contrastFactor;
+      if (key !== toneKey) {
+        toneKey = key;
+        for (let v = 0; v < 256; v++) tone[v] = (v * brightnessFactor - 128) * contrastFactor + 128;
+      }
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = tone[data[i]];
+        data[i + 1] = tone[data[i + 1]];
+        data[i + 2] = tone[data[i + 2]];
+      }
+    }
+
+    // Nearest palette colour for every 5-bit RGB value, computed once per palette
+    const lookups = new Map();
+    function lookupFor(palette) {
+      let table = lookups.get(palette);
+      if (table) return table;
+      table = new Uint8Array(32768 * 3);
+      for (let i = 0; i < 32768; i++) {
+        const r = (i >> 10) * 8 + 4, g = ((i >> 5) & 31) * 8 + 4, b = (i & 31) * 8 + 4;
+        let best = palette[0], min = Infinity;
+        for (const color of palette) {
+          const dist = (color[0] - r) ** 2 + (color[1] - g) ** 2 + (color[2] - b) ** 2;
+          if (dist < min) {
+            min = dist;
+            best = color;
+          }
+        }
+        table.set(best, i * 3);
+      }
+      lookups.set(palette, table);
+      return table;
+    }
+
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+    // Ordered dithering: nudge each pixel by its place in a 4x4 pattern, so that
+    // neighbours round to different colours and mix into the missing shades
+    function dither(data, w, amount) {
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const offset = (BAYER[(((p / w) | 0) & 3) * 4 + (p % w & 3)] / 16 - 15 / 32) * amount;
+        data[i] += offset;
+        data[i + 1] += offset;
+        data[i + 2] += offset;
+      }
+    }
+
+    function quantizeColors(data, palette) {
+      if (palette) {
+        const table = lookupFor(palette);
+        for (let i = 0; i < data.length; i += 4) {
+          const k = (((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)) * 3;
+          data[i] = table[k];
+          data[i + 1] = table[k + 1];
+          data[i + 2] = table[k + 2];
+        }
+      } else {
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] = Math.round(data[i] / 85) * 85;
+          data[i + 1] = Math.round(data[i + 1] / 85) * 85;
+          data[i + 2] = Math.round(data[i + 2] / 85) * 85;
+        }
+      }
+    }
+
+    // --- Camera and frame loop ---
+    let currentStream = null;
+    let currentVideo = null;
+    let generation = 0; // only the newest camera's loop runs
+    let mirrored = false;
+
+    function drawFrame(video) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw) return;
+      sizeCanvas();
+      const w = outputCanvas.width, h = outputCanvas.height;
+
+      // the part of the camera picture that fills the screen
+      const sw = Math.min(vw, vh * w / h);
+      const sh = sw * h / w;
+      ctx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
+      ctx.imageSmoothingQuality = 'medium';
+      ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+      if (softFocusEnabled) softFocus(data, w, h);
+      adjust(data);
+      if (ditherEnabled) dither(data, w, selectedPalette ? 256 / Math.cbrt(selectedPalette.length) : 85);
+      quantizeColors(data, selectedPalette);
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function onNewFrame(video, mine, draw) {
+      if (video.requestVideoFrameCallback) {
+        const next = () => {
+          if (mine !== generation) return;
+          draw();
+          video.requestVideoFrameCallback(next);
+        };
+        video.requestVideoFrameCallback(next);
+      } else {
+        let last = -1;
+        const next = () => {
+          if (mine !== generation) return;
+          if (video.currentTime !== last) {
+            last = video.currentTime;
+            draw();
+          }
+          requestAnimationFrame(next);
+        };
+        requestAnimationFrame(next);
+      }
+    }
+
+    async function initializeCamera(deviceId) {
+      const mine = ++generation;
+      currentStream?.getTracks().forEach(track => track.stop());
+      if (currentVideo) currentVideo.srcObject = null;
 
       try {
-        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
-        const video = document.createElement('video');
-        video.srcObject = currentStream;
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        });
+        if (mine !== generation) return stream.getTracks().forEach(track => track.stop());
+        currentStream = stream;
+        // a selfie view is a mirror; webcams often do not say which way they face
+        const facing = stream.getVideoTracks()[0].getSettings().facingMode;
+        mirrored = facing === 'user' || (!facing && !window.matchMedia('(pointer: coarse)').matches);
+
+        const video = currentVideo = document.createElement('video');
+        video.muted = true;
         video.setAttribute('playsinline', '');
+        video.srcObject = stream;
         await video.play();
-        processVideo(video);
+        if (mine !== generation) return;
+        onNewFrame(video, mine, () => drawFrame(video));
+        await populateCameras(); // names are known once access is granted
       } catch (error) {
         console.error('Error accessing camera:', error);
       }
     }
 
-    function processVideo(video) {
-      const processFrame = () => {
-        if (video.videoWidth === 0) {
-          requestAnimationFrame(processFrame);
-          return;
-        }
-
-        const videoAspect = video.videoWidth / video.videoHeight;
-        const canvasAspect = outputCanvas.width / outputCanvas.height;
-        
-        let drawWidth, drawHeight, offsetX = 0, offsetY = 0;
-        
-        if (videoAspect > canvasAspect) {
-          drawHeight = outputCanvas.height;
-          drawWidth = drawHeight * videoAspect;
-          offsetX = -(drawWidth - outputCanvas.width) / 2;
-        } else {
-          drawWidth = outputCanvas.width;
-          drawHeight = drawWidth / videoAspect;
-          offsetY = -(drawHeight - outputCanvas.height) / 2;
-        }
-
-        const tempCanvas = document.createElement('canvas');
-        const tempCtx = tempCanvas.getContext('2d');
-        tempCanvas.width = targetWidth;
-        tempCanvas.height = Math.round(targetWidth / videoAspect);
-
-        if (softFocusEnabled) {
-          fullSizeCanvas.width = video.videoWidth;
-          fullSizeCanvas.height = video.videoHeight;
-          fullSizeCtx.filter = 'blur(1.5px)';
-          fullSizeCtx.drawImage(video, 0, 0);
-          tempCtx.drawImage(fullSizeCanvas, 0, 0, tempCanvas.width, tempCanvas.height);
-        } else {
-          tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
-        }
-
-        const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
-        const data = imageData.data;
-
-        for (let i = 0; i < data.length; i += 4) {
-          let r = data[i] * brightnessFactor;
-          let g = data[i + 1] * brightnessFactor;
-          let b = data[i + 2] * brightnessFactor;
-
-          r = (r - 128) * contrastFactor + 128;
-          g = (g - 128) * contrastFactor + 128;
-          b = (b - 128) * contrastFactor + 128;
-
-          data[i] = Math.min(255, Math.max(0, r));
-          data[i + 1] = Math.min(255, Math.max(0, g));
-          data[i + 2] = Math.min(255, Math.max(0, b));
-        }
-
-        quantizeColors(data, selectedPalette);
-        tempCtx.putImageData(imageData, 0, 0);
-
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
-        
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(tempCanvas, offsetX, offsetY, drawWidth, drawHeight);
-
-        requestAnimationFrame(processFrame);
-      };
-      processFrame();
-    }
-
-    function quantizeColors(data, palette) {
-      for (let i = 0; i < data.length; i += 4) {
-        let r = data[i];
-        let g = data[i + 1];
-        let b = data[i + 2];
-
-        if (palette) {
-          let minDist = Infinity;
-          let closestColor = palette[0];
-          for (const color of palette) {
-            const dist = Math.sqrt(
-              Math.pow(color[0] - r, 2) +
-              Math.pow(color[1] - g, 2) +
-              Math.pow(color[2] - b, 2)
-            );
-            if (dist < minDist) {
-              minDist = dist;
-              closestColor = color;
-            }
-          }
-          data[i] = closestColor[0];
-          data[i + 1] = closestColor[1];
-          data[i + 2] = closestColor[2];
-        } else {
-          r = Math.round(r / 85) * 85;
-          g = Math.round(g / 85) * 85;
-          b = Math.round(b / 85) * 85;
-          data[i] = Math.min(r, 255);
-          data[i + 1] = Math.min(g, 255);
-          data[i + 2] = Math.min(b, 255);
-        }
-      }
-    }
-
     async function populateCameras() {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoDevices = devices.filter(device => device.kind === 'videoinput');
-      const select = document.getElementById('cameraSelect');
-
-      select.innerHTML = videoDevices
-        .map((device, i) => `<option value="${device.deviceId}">${device.label || `Camera ${i + 1}`}</option>`)
-        .join('');
-
-      select.addEventListener('change', () => initializeCamera(select.value));
+      const active = currentStream?.getVideoTracks()[0].getSettings().deviceId;
+      document.getElementById('cameraSelect').replaceChildren(...devices
+        .filter(device => device.kind === 'videoinput')
+        .map((device, i) => new Option(device.label || `Camera ${i + 1}`, device.deviceId, false, device.deviceId === active)));
     }
 
+    document.getElementById('cameraSelect').addEventListener('change', (e) => initializeCamera(e.target.value));
     document.getElementById('softFocusToggle').addEventListener('change', (e) => {
       softFocusEnabled = e.target.checked;
     });
+    document.getElementById('ditherToggle').addEventListener('change', (e) => {
+      ditherEnabled = e.target.checked;
+    });
 
+    // Save with each block as a square of whole pixels, at least 1920 on the long side
     document.getElementById('captureButton').addEventListener('click', () => {
-      const link = document.createElement('a');
-      link.href = outputCanvas.toDataURL('image/png');
-      link.download = `pixel-camera-${Date.now()}.png`;
-      link.click();
+      const k = Math.ceil(1920 / Math.max(outputCanvas.width, outputCanvas.height));
+      const out = document.createElement('canvas');
+      out.width = outputCanvas.width * k;
+      out.height = outputCanvas.height * k;
+      const outCtx = out.getContext('2d');
+      outCtx.imageSmoothingEnabled = false;
+      outCtx.drawImage(outputCanvas, 0, 0, out.width, out.height);
+      out.toBlob((blob) => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `pixel-camera-${Date.now()}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      }, 'image/png');
     });
 
     // Toggle settings visibility
@@ -907,10 +967,10 @@
     // Initialize everything
     initSliders();
     initPaletteSelector();
-    populateCameras();
     initializeCamera();
 
     navigator.mediaDevices.addEventListener('devicechange', populateCameras);
   </script>
 </body>
+
 </html>
