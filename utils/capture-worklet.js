@@ -1,4 +1,4 @@
-// Hands microphone samples (mono) to the page in blocks of about 100 ms.
+// Hands captured samples (mono) to the page in blocks of about 100 ms.
 class Capture extends AudioWorkletProcessor {
   constructor() {
     super();

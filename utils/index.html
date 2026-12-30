@@ -73,7 +73,8 @@
     <!-- Speech to text -->
     <section class="panel" id="s2t" role="tabpanel" hidden>
       <div class="actions">
-        <button class="primary" id="asrRecord">● Record</button>
+        <button class="primary" id="asrRecord">● Record mic</button>
+        <button class="primary" id="asrSpeakers">● Record PC audio</button>
         <button id="asrOpen">Open audio…</button>
         <input type="file" id="asrFile" accept="audio/*,video/*" hidden>
         <button id="asrStop" hidden>Cancel</button>
@@ -91,6 +92,9 @@
         </div>
         <div class="transcript" id="asrText" aria-live="polite"><span id="asrFinal"></span> <span id="asrPartial" class="partial"></span></div>
       </div>
+      <p class="about">PC audio: the browser asks what to share; keep “share audio” on. Chrome or Edge on Windows or a recent macOS can share the
+        whole system’s sound with “Entire screen”. On Linux, share a tab, or turn on
+        <code>chrome://flags/#pulseaudio-loopback-for-screen-share</code> to get the whole system.</p>
       <p class="about">The first use downloads a 45 MB model.
         <a href="https://github.com/cnmoro/faster-tinyasr">faster-tinyasr</a> compiled to WebAssembly (GPL-3.0).</p>
     </section>

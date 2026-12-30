@@ -1,5 +1,5 @@
 import { workerClient } from './rpc.js';
-import { concat, decodeAudio, record, resample, wavBlob } from './audio.js';
+import { concat, decodeAudio, record, recordPlayback, resample, wavBlob } from './audio.js';
 import { pipeTables } from './md-tables.js';
 
 const $ = (id) => document.getElementById(id);
@@ -192,45 +192,53 @@ function clearTranscript() {
 }
 $('asrCopy').addEventListener('click', (e) => copy([...finals, $('asrPartial').textContent].join(' ').trim(), e.target));
 
+const sources = { asrRecord: '● Record mic', asrSpeakers: '● Record PC audio' };
+
+// mode: null, 'file', or the id of the button that is recording
 function asrBusy(mode) {
-  $('asrRecord').disabled = mode === 'file';
+  for (const [id, label] of Object.entries(sources)) {
+    $(id).disabled = !!mode && mode !== id;
+    $(id).classList.toggle('recording', mode === id);
+    $(id).textContent = mode === id ? '■ Stop' : label;
+  }
   $('asrOpen').disabled = !!mode;
   $('asrStop').hidden = mode !== 'file';
-  $('asrRecord').classList.toggle('recording', mode === 'live');
-  $('asrRecord').textContent = mode === 'live' ? '■ Stop' : '● Record';
   for (const b of $('asrLang').children) b.disabled = !!mode;
 }
 
 const loading = (p) => p.load && status('asrStatus', `Downloading the speech model… ${percent(p.load)}`);
 
-async function recordSpeech() {
-  if (asrJob) {
-    const job = asrJob;
-    if (!job.recorder || job.stopping) return;
-    job.stopping = true;
-    status('asrStatus', 'Finishing…');
-    try {
-      await job.recorder.stop();
-      await job.sent;
-      applyEvents(await asr.call({ type: 'finish' }));
-      if (job.error) throw job.error;
-      status('asrStatus', finals.length ? 'Done.' : 'No speech heard.');
-    } catch (error) {
-      fail('asrStatus')(error);
-    }
-    asrJob = null;
-    return asrBusy(null);
+async function stopSpeech() {
+  const job = asrJob;
+  if (!job?.recorder || job.stopping) return;
+  job.stopping = true;
+  status('asrStatus', 'Finishing…');
+  try {
+    await job.recorder.stop();
+    await job.sent;
+    applyEvents(await asr.call({ type: 'finish' }));
+    if (job.error) throw job.error;
+    status('asrStatus', finals.length ? 'Done.' : 'No speech heard.');
+  } catch (error) {
+    fail('asrStatus')(error);
   }
+  asrJob = null;
+  asrBusy(null);
+}
 
+async function recordSpeech(source) {
+  if (asrJob) return stopSpeech();
+  const speakers = source === 'asrSpeakers';
   const job = (asrJob = {});
-  asrBusy('live');
+  asrBusy(source);
   clearTranscript();
-  status('asrStatus', 'Starting the microphone…');
+  status('asrStatus', speakers ? 'Choose what to share…' : 'Starting the microphone…');
   try {
     // audio recorded while the model is still loading waits in the worker's queue
     const early = [];
     let feed = (block) => early.push(block);
-    job.recorder = await record((block) => feed(block));
+    const onBlock = (block) => feed(block);
+    job.recorder = await (speakers ? recordPlayback(onBlock, () => asrJob === job && stopSpeech()) : record(onBlock));
     let ready = false;
     status('asrStatus', 'Listening… (loading the model)');
     job.sent = asr.call({ type: 'start', lang, live: true, sampleRate: job.recorder.sampleRate }, { onProgress: loading }).then(() => {
@@ -248,7 +256,8 @@ async function recordSpeech() {
     await job.recorder?.stop();
     asrJob = null;
     asrBusy(null);
-    fail('asrStatus')(error.name === 'NotAllowedError' ? new Error('Microphone permission was denied.') : error);
+    const denied = speakers ? 'Nothing was shared.' : 'Microphone permission was denied.';
+    fail('asrStatus')(error.name === 'NotAllowedError' ? new Error(denied) : error);
   }
 }
 
@@ -284,7 +293,7 @@ async function transcribeFile(blob) {
   }
 }
 
-$('asrRecord').addEventListener('click', recordSpeech);
+for (const id of Object.keys(sources)) $(id).addEventListener('click', () => recordSpeech(id));
 $('asrOpen').addEventListener('click', () => $('asrFile').click());
 $('asrFile').addEventListener('change', (e) => {
   if (e.target.files[0]) transcribeFile(e.target.files[0]);

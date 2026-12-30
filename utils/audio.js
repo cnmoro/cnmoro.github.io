@@ -36,7 +36,36 @@ export async function resample(samples, from, to) {
 // Records the microphone until stop(); onBlock gets each block of samples.
 export async function record(onBlock, constraints = {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('No microphone access here (the page must be on https).');
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...constraints } });
+  return capture(await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...constraints } }), onBlock);
+}
+
+// The same for what the computer is playing, picked in the screen sharing dialog.
+// onEnded is called if the user stops sharing from the browser's own controls.
+export async function recordPlayback(onBlock, onEnded) {
+  if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('This browser cannot capture PC audio. Use Chrome or Edge on a computer.');
+  const controller = window.CaptureController && new CaptureController();
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true, // there is no audio-only dialog
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+    systemAudio: 'include',
+    ...(controller && { controller }),
+  });
+  // sharing a tab would switch to it, away from the text being written here
+  try {
+    controller?.setFocusBehavior('no-focus-change');
+  } catch {
+    // a whole screen has no focus to keep
+  }
+  const [audio] = stream.getAudioTracks();
+  if (!audio) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw new Error('No sound was shared. Keep “share audio” on in the dialog (Firefox and Safari cannot share sound).');
+  }
+  audio.addEventListener('ended', onEnded);
+  return capture(stream, onBlock);
+}
+
+async function capture(stream, onBlock) {
   let ctx;
   try {
     ctx = new AudioContext();
@@ -47,7 +76,8 @@ export async function record(onBlock, constraints = {}) {
     ctx?.close();
     throw error;
   }
-  const node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0 });
+  // one explicit channel: stereo input is mixed down, not cut to the left side
+  const node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
   let flushed;
   const done = new Promise((resolve) => (flushed = resolve));
   node.port.onmessage = ({ data }) => (data ? onBlock(data) : flushed());
