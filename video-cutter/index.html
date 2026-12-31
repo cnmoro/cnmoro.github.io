@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Nothing but this folder can be contacted: your video cannot be sent anywhere. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-jLztQGCXvtGbHYe6U2iy0N6HJa8VLk1J+HVm1/PlNds='; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080a0d">
+  <meta name="description" content="Cut a video down to the parts you want, entirely in your browser. Nothing is uploaded.">
+  <title>Video Cutter · cnmoro</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cg fill='none' stroke='%238ee66b' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='3.4'/%3E%3Ccircle cx='10' cy='22' r='3.4'/%3E%3Cpath d='M13 12l13 12M13 20l13-12'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="back" href="../">← Apps</a>
+      <span class="private">Runs on your machine · nothing is uploaded</span>
+    </header>
+
+    <h1>Video cutter</h1>
+
+    <section id="drop" class="drop">
+      <p>Drop a video here</p>
+      <button class="primary" id="choose" disabled>Choose a video…</button>
+      <input type="file" id="file" accept="video/*,.mkv,.avi,.mov,.mp4,.m4v,.webm,.wmv,.flv,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.ogv,.vob,.asf,.divx,.rm,.rmvb,.mxf" hidden>
+      <p class="hint">Mark the parts you want to keep, then save them as one video.</p>
+      <p class="error" id="dropError" role="alert"></p>
+    </section>
+
+    <section id="loading" class="loading" hidden>
+      <p id="loadStatus" role="status"></p>
+      <progress id="loadBar" max="1" hidden></progress>
+      <button id="cancelLoad">Cancel</button>
+    </section>
+
+    <main id="editor" hidden>
+      <div class="screen"><video id="video" playsinline preload="auto"></video></div>
+
+      <div class="transport">
+        <button id="play">▶ Play</button>
+        <span class="steps">
+          <button data-step="-5" title="Back 5 seconds">−5s</button>
+          <button data-step="-1f" title="Previous frame (,)">‹ frame</button>
+          <button data-step="1f" title="Next frame (.)">frame ›</button>
+          <button data-step="5" title="Forward 5 seconds">+5s</button>
+        </span>
+        <span class="time" id="time"></span>
+      </div>
+
+      <div class="marking">
+        <button id="mark" title="Set start / end (M)">● Set start</button>
+        <button id="cancelMark" hidden>Cancel</button>
+        <span class="hint" id="hint" role="status"></span>
+        <span class="zoom">
+          <button id="zoomOut" aria-label="Zoom the timeline out">−</button>
+          <button id="zoomFit">Fit</button>
+          <button id="zoomIn" aria-label="Zoom the timeline in">+</button>
+        </span>
+      </div>
+
+      <canvas id="timeline" aria-label="Timeline. Click or drag to move through the video."></canvas>
+      <canvas id="overview" aria-hidden="true"></canvas>
+
+      <section class="selected">
+        <div class="heading">
+          <h2>Parts to keep</h2>
+          <button id="playSelection" disabled>▶ Play only these</button>
+        </div>
+        <p class="hint" id="empty">None yet. Move to where a part begins and press <b>Set start</b>, then move to where it ends and press <b>Set end</b>.</p>
+        <ol id="parts"></ol>
+      </section>
+
+      <section class="saving-box">
+        <fieldset>
+          <legend>How to cut</legend>
+          <label><input type="radio" name="mode" value="exact" checked>
+            <span><b>Exact</b> Cuts on the frame you chose. The video is re-encoded.</span></label>
+          <label><input type="radio" name="mode" value="copy">
+            <span><b>Instant, original quality</b> Nothing is re-encoded, so a part may start a little earlier (on a keyframe).</span></label>
+        </fieldset>
+        <div class="actions">
+          <button class="primary" id="save" disabled>Save video</button>
+          <span class="hint" id="format"></span>
+        </div>
+        <div class="progress" id="saveProgress" hidden>
+          <progress id="saveBar" max="1"></progress>
+          <button id="cancelSave">Cancel</button>
+        </div>
+        <p id="saveStatus" role="status"></p>
+        <a id="download" class="button" hidden></a>
+      </section>
+
+      <footer>
+        <span id="info"></span>
+        <button id="another">Open another video</button>
+      </footer>
+
+      <p class="keys">Keys: <kbd>Space</kbd> play · <kbd>I</kbd>/<kbd>O</kbd> start/end · <kbd>←</kbd><kbd>→</kbd> 1 s (<kbd>Shift</kbd> 10 s) · <kbd>,</kbd><kbd>.</kbd> one frame · <kbd>Ctrl</kbd>+wheel zoom</p>
+    </main>
+
+    <p class="legal"><span id="offline"></span> <a href="licenses/">Open-source licences</a></p>
+  </div>
+</body>
+</html>
