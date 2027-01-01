@@ -8,12 +8,13 @@ cd "$(dirname "$0")"
 fetch() { # name commit
   local dir=.upstream/$1
   [ -d "$dir" ] || git clone -q "https://github.com/cnmoro/$1" "$dir"
+  git -C "$dir" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$dir" fetch -q origin
   git -C "$dir" checkout -qf "$2"
   if [ -f "patches/$1.patch" ]; then git -C "$dir" apply "$PWD/patches/$1.patch"; fi
 }
 fetch faster-indra ea695755b1ffe57fe0393554c9e697790f2060bb
 fetch faster-tinyasr 96fdd3e1a386e3ed81bd2d2858f39d9674a582c9
-fetch nemotron-diarization-optimized 08fa91d5892712141d6ba7e35d50a63aef469701
+fetch nemotron-diarization-optimized 66860dc315da59f50eed3003fa7a69db8f175b14
 
 export RUSTFLAGS="-C target-feature=+simd128,+bulk-memory,+nontrapping-fptoint -C link-arg=-zstack-size=4194304"
 for crate in ocr asr; do
