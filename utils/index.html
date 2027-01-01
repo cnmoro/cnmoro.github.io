@@ -82,6 +82,7 @@
           <button data-lang="pt">Português</button>
           <button data-lang="en">English</button>
         </div>
+        <label class="check"><input type="checkbox" id="asrSpeakerLabels"> Label speakers</label>
         <span class="hint">or drop / paste an audio file</span>
       </div>
       <p class="status" id="asrStatus" role="status"></p>
@@ -90,13 +91,16 @@
           <span class="label">Transcript</span>
           <button id="asrCopy">Copy</button>
         </div>
-        <div class="transcript" id="asrText" aria-live="polite"><span id="asrFinal"></span> <span id="asrPartial" class="partial"></span></div>
+        <div class="transcript" id="asrText" aria-live="polite"><div id="asrFinal"></div> <span id="asrPartial" class="partial"></span></div>
       </div>
       <p class="about">PC audio: the browser asks what to share; keep “share audio” on. Chrome or Edge on Windows or a recent macOS can share the
         whole system’s sound with “Entire screen”. On Linux, share a tab, or turn on
         <code>chrome://flags/#pulseaudio-loopback-for-screen-share</code> to get the whole system.</p>
       <p class="about">The first use downloads a 45 MB model.
         <a href="https://github.com/cnmoro/faster-tinyasr">faster-tinyasr</a> compiled to WebAssembly (GPL-3.0).</p>
+      <p class="about">“Label speakers” tells up to 8 voices apart. It downloads another 101 MB once, and the labels arrive a
+        few seconds behind the words. Click a label to rename the speaker.
+        NVIDIA Nemotron-3-Diarization run by <a href="https://github.com/cnmoro/nemotron-diarization-optimized">nemotron-diarization-optimized</a>.</p>
     </section>
 
     <!-- Denoise -->

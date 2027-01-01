@@ -1,11 +1,13 @@
 import { workerClient } from './rpc.js';
 import { concat, decodeAudio, record, recordPlayback, resample, wavBlob } from './audio.js';
 import { pipeTables } from './md-tables.js';
+import { SpeakerTimeline } from './speakers.js';
 
 const $ = (id) => document.getElementById(id);
 const ocr = workerClient(new URL('./ocr-worker.js', import.meta.url));
 const asr = workerClient(new URL('./asr-worker.js', import.meta.url));
 const dn = workerClient(new URL('./denoise-worker.js', import.meta.url));
+const diar = workerClient(new URL('./diar-worker.js', import.meta.url));
 
 function status(id, text, isError = false) {
   $(id).textContent = text;
@@ -163,7 +165,7 @@ $('jsonPaste').addEventListener('click', async () => {
 /* ---------- speech to text ---------- */
 
 let lang = localStorage.getItem('utils.lang') ?? (navigator.language.startsWith('pt') ? 'pt' : 'en');
-let asrJob = null; // {recorder?, cancelled}
+let asrJob = null; // {recorder?, cancelled, labelling?}
 
 function setLang(next) {
   lang = next;
@@ -173,28 +175,109 @@ function setLang(next) {
 $('asrLang').addEventListener('click', (e) => e.target.dataset.lang && setLang(e.target.dataset.lang));
 setLang(lang);
 
-const finals = [];
+$('asrSpeakerLabels').checked = localStorage.getItem('utils.speakers') === '1';
+$('asrSpeakerLabels').addEventListener('change', (e) => localStorage.setItem('utils.speakers', e.target.checked ? '1' : '0'));
+
+// The transcript: recognized sentences with word times, and, when asked for, who was talking.
+const sentences = [];
+let partial = '';
+let timeline = null; // SpeakerTimeline of this transcript, or null without speaker labels
+let labelled = false; // no more speaker probabilities will come
+let names = [];
+let renaming = false;
+
+const speakerName = (s) => names[s] ?? `Speaker ${s + 1}`;
+const turns = () => timeline.turns(sentences.flatMap((s) => s.words), labelled);
+const joined = (words) => words.map((w) => w.text).join(' ');
+
+function render() {
+  if (renaming) return;
+  const box = $('asrText');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  $('asrPartial').textContent = partial;
+  if (!timeline) {
+    $('asrFinal').textContent = sentences.map((s) => s.text).join(' ');
+  } else {
+    $('asrFinal').replaceChildren(
+      ...turns().map(({ speaker, words }) => {
+        const line = document.createElement('div');
+        line.className = 'turn';
+        if (speaker >= 0) {
+          const who = document.createElement('button');
+          who.type = 'button';
+          who.className = `who who${speaker}`;
+          who.textContent = speakerName(speaker);
+          who.title = 'Rename this speaker';
+          who.addEventListener('click', () => rename(speaker, who));
+          line.append(who, ' ');
+        } else if (!labelled) {
+          line.classList.add('pending');
+        }
+        line.append(joined(words));
+        return line;
+      }),
+    );
+  }
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function rename(speaker, button) {
+  const input = document.createElement('input');
+  input.className = `who who${speaker}`;
+  input.value = names[speaker] ?? '';
+  input.placeholder = speakerName(speaker);
+  input.maxLength = 40;
+  input.setAttribute('aria-label', `Name for ${speakerName(speaker)}`);
+  let finished = false;
+  const finish = (keep) => {
+    if (finished) return;
+    finished = true;
+    renaming = false;
+    if (keep) names[speaker] = input.value.trim() || undefined;
+    render();
+  };
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  renaming = true;
+  button.replaceWith(input);
+  input.focus();
+}
+
 function applyEvents(events) {
   for (const e of events) {
     if (e.type === 'final') {
-      finals.push(e.text);
-      $('asrPartial').textContent = '';
+      sentences.push({ text: e.text, words: e.words?.length ? e.words : [{ text: e.text, start: e.start, end: e.end }] });
+      partial = '';
     } else {
-      $('asrPartial').textContent = e.text;
+      partial = e.text;
     }
   }
-  $('asrFinal').textContent = finals.join(' ');
-  $('asrText').scrollTop = $('asrText').scrollHeight;
+  render();
 }
-function clearTranscript() {
-  finals.length = 0;
-  $('asrFinal').textContent = $('asrPartial').textContent = '';
+
+function clearTranscript(speakers) {
+  sentences.length = 0;
+  partial = '';
+  timeline = speakers ? new SpeakerTimeline() : null;
+  labelled = false;
+  names = [];
+  renaming = false;
+  render();
 }
-$('asrCopy').addEventListener('click', (e) => copy([...finals, $('asrPartial').textContent].join(' ').trim(), e.target));
+
+function transcriptText() {
+  if (!timeline) return [...sentences.map((s) => s.text), partial].join(' ').trim();
+  const lines = turns().map(({ speaker, words }) => (speaker < 0 ? '' : `${speakerName(speaker)}: `) + joined(words));
+  return [...lines, partial].filter(Boolean).join('\n');
+}
+$('asrCopy').addEventListener('click', (e) => copy(transcriptText(), e.target));
 
 const sources = { asrRecord: '● Record mic', asrSpeakers: '● Record PC audio' };
 
-// mode: null, 'file', or the id of the button that is recording
+// mode: null, 'file', 'labelling' (speakers still being worked out), or the id of the button that is recording
 function asrBusy(mode) {
   for (const [id, label] of Object.entries(sources)) {
     $(id).disabled = !!mode && mode !== id;
@@ -202,11 +285,78 @@ function asrBusy(mode) {
     $(id).textContent = mode === id ? '■ Stop' : label;
   }
   $('asrOpen').disabled = !!mode;
-  $('asrStop').hidden = mode !== 'file';
+  $('asrStop').hidden = mode !== 'file' && mode !== 'labelling';
+  $('asrStop').textContent = mode === 'labelling' ? 'Skip speaker labels' : 'Cancel';
+  $('asrSpeakerLabels').disabled = !!mode;
   for (const b of $('asrLang').children) b.disabled = !!mode;
 }
 
 const loading = (p) => p.load && status('asrStatus', `Downloading the speech model… ${percent(p.load)}`);
+const loadingSpeakers = (p) => p.load && status('asrStatus', `Downloading the speaker model… ${percent(p.load)}`);
+
+// One speaker pass over a stream of audio, in its own worker, trailing the transcription. A failure there only
+// costs the labels.
+function speakerPass(job, preset, sampleRate) {
+  const pass = { error: null, pending: [], length: 0, done: 0 };
+  const take = (probs) => {
+    if (job.labelling !== pass) return;
+    timeline.add(probs);
+    render();
+  };
+  const failed = (error) => {
+    if (job.labelling !== pass || pass.error) return;
+    pass.error = error;
+    status('asrStatus', `Speaker labels stopped: ${error.message}`, true);
+  };
+  const call = (message, options) => (pass.last = diar.call(message, options).then(take, failed));
+  call({ type: 'start', preset, sampleRate }, { onProgress: loadingSpeakers }).then(() => pass.onReady?.());
+  const send = () => {
+    if (!pass.length || pass.error) return;
+    const samples = concat(pass.pending);
+    pass.pending = [];
+    pass.length = 0;
+    call({ type: 'push', samples }, { transfer: [samples.buffer] });
+  };
+  pass.push = (samples) => {
+    if (pass.error) return;
+    pass.pending.push(samples);
+    pass.length += samples.length;
+    // a second at a time is plenty: the model works in longer steps
+    if (pass.length >= sampleRate) send();
+  };
+  pass.finish = async () => {
+    send();
+    if (!pass.error) await call({ type: 'finish' });
+    return pass.last;
+  };
+  return (job.labelling = pass);
+}
+
+function dropSpeakerPass(job) {
+  if (!job?.labelling) return;
+  job.labelling = null;
+  diar.stop();
+}
+
+function finalStatus(job, nothing) {
+  const error = job.labelling?.error;
+  if (error) return status('asrStatus', `Done, without speaker labels: ${error.message}`, true);
+  status('asrStatus', sentences.length ? 'Done.' : nothing);
+}
+
+// Wait for the labels of the audio already transcribed.
+async function finishLabels(job) {
+  const pass = job.labelling;
+  if (!pass) return;
+  if (!pass.error) {
+    asrBusy('labelling');
+    status('asrStatus', 'Identifying speakers…');
+    await pass.finish();
+  }
+  if (job.labelling !== pass) return;
+  labelled = true;
+  render();
+}
 
 async function stopSpeech() {
   const job = asrJob;
@@ -218,10 +368,14 @@ async function stopSpeech() {
     await job.sent;
     applyEvents(await asr.call({ type: 'finish' }));
     if (job.error) throw job.error;
-    status('asrStatus', finals.length ? 'Done.' : 'No speech heard.');
+    await finishLabels(job);
+    if (asrJob !== job) return;
+    finalStatus(job, 'No speech heard.');
   } catch (error) {
+    dropSpeakerPass(job);
     fail('asrStatus')(error);
   }
+  if (asrJob !== job) return;
   asrJob = null;
   asrBusy(null);
 }
@@ -231,7 +385,7 @@ async function recordSpeech(source) {
   const speakers = source === 'asrSpeakers';
   const job = (asrJob = {});
   asrBusy(source);
-  clearTranscript();
+  clearTranscript($('asrSpeakerLabels').checked);
   status('asrStatus', speakers ? 'Choose what to share…' : 'Starting the microphone…');
   try {
     // audio recorded while the model is still loading waits in the worker's queue
@@ -246,7 +400,11 @@ async function recordSpeech(source) {
       if (!job.stopping) status('asrStatus', 'Listening…');
     });
     job.sent.catch((error) => (job.error = error));
+    // 5.6 s steps: labels trail the words by a few seconds and cost little while transcribing
+    const pass = timeline && speakerPass(job, 1, job.recorder.sampleRate);
+    if (pass) pass.onReady = () => asrJob === job && !job.stopping && !pass.error && status('asrStatus', 'Listening…');
     feed = (samples) => {
+      pass?.push(samples.slice());
       job.sent = asr.call({ type: 'push', samples }, { transfer: [samples.buffer] }).then(applyEvents);
       job.sent.catch((error) => (job.error ??= error));
     };
@@ -254,6 +412,7 @@ async function recordSpeech(source) {
     if (ready) status('asrStatus', 'Listening…');
   } catch (error) {
     await job.recorder?.stop();
+    dropSpeakerPass(job);
     asrJob = null;
     asrBusy(null);
     const denied = speakers ? 'Nothing was shared.' : 'Microphone permission was denied.';
@@ -266,11 +425,17 @@ async function transcribeFile(blob) {
   if (asrJob) return status('asrStatus', 'Finish the current transcription first.', true);
   const job = (asrJob = {});
   asrBusy('file');
-  clearTranscript();
+  clearTranscript($('asrSpeakerLabels').checked);
   status('asrStatus', 'Decoding the audio…');
   try {
     const samples = await decodeAudio(blob);
     if (job.cancelled) return;
+    // whole recordings get 30 s steps, the most accurate and the cheapest. It runs beside the transcription
+    const pass = timeline && speakerPass(job, 2, 16000);
+    if (pass) {
+      for (let at = 0; at < samples.length; at += 16000 * 10) pass.push(samples.slice(at, at + 16000 * 10));
+      pass.finished = pass.finish();
+    }
     await asr.call({ type: 'start', lang, live: false, sampleRate: 16000 }, { onProgress: loading });
     const step = 16000 * 2;
     for (let at = 0; at < samples.length && !job.cancelled; at += step) {
@@ -282,9 +447,26 @@ async function transcribeFile(blob) {
     }
     if (job.cancelled) return;
     applyEvents(await asr.call({ type: 'finish' }));
-    status('asrStatus', finals.length ? 'Done.' : 'No speech found.');
+    if (pass && job.labelling === pass) {
+      asrBusy('labelling');
+      const seconds = samples.length / 16000;
+      const progress = () => !pass.error && status('asrStatus', `Identifying speakers… ${percent(Math.min(1, timeline.seconds / seconds))}`);
+      progress();
+      const ticker = setInterval(progress, 500);
+      await pass.finished;
+      clearInterval(ticker);
+      if (job.cancelled) return;
+      if (job.labelling === pass) {
+        labelled = true;
+        render();
+      }
+    }
+    finalStatus(job, 'No speech found.');
   } catch (error) {
-    if (!job.cancelled) fail('asrStatus')(error);
+    if (!job.cancelled) {
+      dropSpeakerPass(job);
+      fail('asrStatus')(error);
+    }
   } finally {
     if (asrJob === job) {
       asrJob = null;
@@ -300,11 +482,19 @@ $('asrFile').addEventListener('change', (e) => {
   e.target.value = '';
 });
 $('asrStop').addEventListener('click', () => {
-  if (!asrJob) return;
-  asrJob.cancelled = true;
+  const job = asrJob;
+  if (!job) return;
+  if ($('asrStop').textContent === 'Skip speaker labels') {
+    // the words are all there: only the labelling is abandoned
+    dropSpeakerPass(job);
+    status('asrStatus', 'Done. Speaker labels were skipped.');
+  } else {
+    dropSpeakerPass(job);
+    status('asrStatus', 'Cancelled.');
+  }
+  job.cancelled = true;
   asrJob = null;
   asrBusy(null);
-  status('asrStatus', 'Cancelled.');
 });
 
 /* ---------- denoise ---------- */

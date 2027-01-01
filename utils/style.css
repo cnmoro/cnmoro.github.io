@@ -91,6 +91,22 @@ textarea, .transcript {
 textarea.mono, #ocrText { font-family: var(--mono); font-size: 13px; }
 .transcript { min-height: 180px; max-height: 55vh; overflow-y: auto; white-space: pre-wrap; }
 .partial { color: var(--faint); }
+#asrFinal { display: inline; }
+.check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.check input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.turn { margin: 0 0 8px; }
+.turn.pending { color: var(--muted); }
+.who {
+  font: 600 12px/1.4 var(--sans);
+  padding: 1px 8px;
+  margin-right: 4px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  background: none;
+}
+input.who { width: 11em; max-width: 100%; }
+.who0 { color: #ffb454; } .who1 { color: #6fc3ff; } .who2 { color: #8ee66b; } .who3 { color: #ff8fc8; }
+.who4 { color: #c9a2ff; } .who5 { color: #5fe0cf; } .who6 { color: #ff9b85; } .who7 { color: #e6db74; }
 
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: none; color: var(--muted); padding: 7px 12px; }

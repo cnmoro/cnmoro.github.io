@@ -1,0 +1,10 @@
+Speaker labels (utils/model/diar-q8.ndz.*, utils/wasm/diar*.wasm)
+
+Model: Nemotron-3-Diarization, Copyright (c) NVIDIA Corporation.
+https://huggingface.co/nvidia/Nemotron-3-Diarization
+Distributed under the OpenMDW License Agreement 1.1 (nemotron-diarization-OpenMDW-1.1.txt).
+Modified: weights converted to 8-bit integers and a different file layout, split into parts.
+
+Engine: https://github.com/cnmoro/nemotron-diarization-optimized (Apache-2.0).
+Its speaker-cache logic is a port of code from Hugging Face transformers, Copyright 2026 The HuggingFace Inc. team,
+Apache-2.0.

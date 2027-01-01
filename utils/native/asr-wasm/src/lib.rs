@@ -62,6 +62,19 @@ unsafe fn put(events: Vec<Event>) -> usize {
         }
         s.push_str(&format!("{{\"type\":\"{kind}\",\"start\":{:.2},\"end\":{:.2},\"text\":", seg.start(), seg.end()));
         json_str(&seg.text(), &mut s);
+        // word times, for telling speakers apart within a sentence
+        if matches!(e, Event::Final(_)) {
+            s.push_str(",\"words\":[");
+            for (j, w) in seg.words.iter().enumerate() {
+                if j > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!("{{\"start\":{:.2},\"end\":{:.2},\"text\":", w.start, w.end));
+                json_str(&w.text, &mut s);
+                s.push('}');
+            }
+            s.push(']');
+        }
         s.push('}');
     }
     s.push(']');
