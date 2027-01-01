@@ -30,15 +30,18 @@ pub unsafe extern "C" fn model_load() -> u32 {
     }
 }
 
-/// preset: 0 balanced (2.5 s chunks), 1 efficient (5.6 s), 2 offline (30 s, for whole recordings).
+/// preset: 0 balanced (2.5 s chunks), 1 efficient (5.6 s), 2 offline (30 s, for whole recordings). Long pauses
+/// come out as rows of zeros without going through the model.
 #[no_mangle]
 pub unsafe extern "C" fn start(sample_rate: u32, preset: u32) -> u32 {
     let Some(model) = (*std::ptr::addr_of!(MODEL)).clone() else { return 1 };
+    // long pauses are not run through the model: same labels, less work
     let config = match preset {
         0 => Config::BALANCED,
         1 => Config::EFFICIENT,
         _ => Config::OFFLINE,
-    };
+    }
+    .skipping_silence();
     // the old stream's buffers go before the new one's are made
     *std::ptr::addr_of_mut!(STREAM) = None;
     match Diarizer::new(model, config, sample_rate, 1) {

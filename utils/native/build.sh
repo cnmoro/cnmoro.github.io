@@ -14,7 +14,7 @@ fetch() { # name commit
 }
 fetch faster-indra ea695755b1ffe57fe0393554c9e697790f2060bb
 fetch faster-tinyasr 96fdd3e1a386e3ed81bd2d2858f39d9674a582c9
-fetch nemotron-diarization-optimized 66860dc315da59f50eed3003fa7a69db8f175b14
+fetch nemotron-diarization-optimized 6b446b23a0fad9ff3a8b86e4ee3c6114bfdc5ee4
 
 export RUSTFLAGS="-C target-feature=+simd128,+bulk-memory,+nontrapping-fptoint -C link-arg=-zstack-size=4194304"
 for crate in ocr asr; do
